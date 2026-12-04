@@ -859,8 +859,10 @@
                 if (!normalizedBase.endsWith('/')) {
                     normalizedBase += '/';
                 }
-                if (!normalizedBase.startsWith('file:///') && !normalizedBase.startsWith('http')) {
-                    normalizedBase = 'file:///' + normalizedBase;
+                if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(normalizedBase)) {
+                    normalizedBase = normalizedBase.startsWith('/')
+                        ? ('file://' + encodeURI(normalizedBase))
+                        : ('file:///' + encodeURI(normalizedBase));
                 }
                 baseTag.href = normalizedBase;
             }

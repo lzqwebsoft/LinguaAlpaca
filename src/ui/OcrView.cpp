@@ -16,6 +16,7 @@
 #include <wx/datetime.h>
 #include <wx/dcbuffer.h>
 #include <wx/filedlg.h>
+#include <wx/uri.h>
 #include <wx/filename.h>
 #include <wx/graphics.h>
 #include <wx/mstream.h>
@@ -385,8 +386,18 @@ void OcrView::InitUI() {
                 }
             }
 
-            if (localPath.StartsWith("file:///")) {
-                localPath = localPath.Mid(8);
+            if (localPath.StartsWith("lingua-asset://")) {
+                wxString rest = localPath.Mid(15);
+                int slashPos = rest.Find('/');
+                if (slashPos != wxNOT_FOUND) {
+                    localPath = wxURI::Unescape(rest.Mid(slashPos + 1));
+                }
+            } else if (localPath.StartsWith("file:///")) {
+#ifdef _WIN32
+                localPath = wxURI::Unescape(localPath.Mid(8));
+#else
+                localPath = wxURI::Unescape(localPath.Mid(7));
+#endif
             }
 #ifdef _WIN32
             localPath.Replace("/", "\\");

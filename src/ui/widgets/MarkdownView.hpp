@@ -71,6 +71,8 @@ public:
     TextCtrl* GetTextCtrl() const { return m_textCtrl; }
     wxWebView* GetWebView() const { return m_webView; }
 
+    struct AssetBaseState;
+
 private:
     void InitUI();
     void InitWebView();
@@ -85,6 +87,8 @@ private:
     MarkdownViewMode m_currentMode{MarkdownViewMode::Rendered};
     std::string m_rawMarkdown;
     std::string m_baseDir;
+    uint64_t m_baseDirVersion{0};
+    std::shared_ptr<AssetBaseState> m_assetState;
     bool m_isWebViewReady{false};
     bool m_hasPendingRender{false};
     bool m_pendingPreserveScroll{false};

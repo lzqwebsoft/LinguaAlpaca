@@ -8,9 +8,13 @@
 #include <wx/filename.h>
 #include <wx/uri.h>
 #include <wx/file.h>
+#include <wx/wfstream.h>
+#include <wx/filesys.h>
 #include <wx/base64.h>
 
 #include <nlohmann/json.hpp>
+#include <filesystem>
+#include <mutex>
 #include <unordered_map>
 #include <cctype>
 #include <vector>
@@ -93,9 +97,114 @@ wxString SafeJsStringLiteral(const wxString& ws) {
 
 namespace LinguaAlpaca::UI {
 
+struct MarkdownView::AssetBaseState {
+    std::mutex mutex;
+    std::string baseDir;
+};
+
+namespace {
+
+wxString ToFileUrl(const wxString& path) {
+    wxString norm = path;
+    norm.Replace("\\", "/");
+    if (norm.StartsWith("/")) {
+        return "file://" + norm;
+    }
+    return "file:///" + norm;
+}
+
+wxString GuessImageMimeType(const std::filesystem::path& p) {
+    std::string ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+    if (ext == ".png") return "image/png";
+    if (ext == ".webp") return "image/webp";
+    if (ext == ".gif") return "image/gif";
+    if (ext == ".bmp") return "image/bmp";
+    if (ext == ".svg") return "image/svg+xml";
+    return "application/octet-stream";
+}
+
+#ifdef __APPLE__
+/**
+ * @brief 自定义本地资源协议处理器 (lingua-asset://doc-<ver>/...)
+ *
+ * 解决 macOS WKWebView 加载 file:// 模板时，因 allowingReadAccessToURL 同目录沙盒限制
+ * 导致无法访问外部 OCR 输出目录 (imgs/...) 图片的问题；按需磁盘流式读取，零 Base64 膨胀。
+ */
+class LocalAssetWebViewHandler : public wxWebViewHandler {
+public:
+    explicit LocalAssetWebViewHandler(std::shared_ptr<MarkdownView::AssetBaseState> state)
+        : wxWebViewHandler("lingua-asset")
+        , m_state(std::move(state)) {}
+
+    wxFSFile* GetFile(const wxString& uri) override {
+        if (!m_state) return nullptr;
+
+        std::string baseDir;
+        {
+            std::lock_guard<std::mutex> lock(m_state->mutex);
+            baseDir = m_state->baseDir;
+        }
+        if (baseDir.empty()) return nullptr;
+
+        // 解析 lingua-asset://<host>/<relPath>
+        wxString rest = uri;
+        const wxString prefix = "lingua-asset://";
+        if (!rest.StartsWith(prefix)) return nullptr;
+        rest = rest.Mid(prefix.length());
+
+        int slashPos = rest.Find('/');
+        if (slashPos == wxNOT_FOUND) return nullptr;
+        wxString rel = rest.Mid(slashPos + 1);
+
+        // 剥离 query / fragment 并解码 URL 百分号转义（支持中文/空格文件名）
+        int qPos = rel.Find('?');
+        if (qPos != wxNOT_FOUND) rel = rel.Left(qPos);
+        int hPos = rel.Find('#');
+        if (hPos != wxNOT_FOUND) rel = rel.Left(hPos);
+        rel = wxURI::Unescape(rel);
+        if (rel.IsEmpty()) return nullptr;
+
+        std::string relUtf8(rel.ToUTF8().data());
+        std::filesystem::path relPath(relUtf8);
+        if (relPath.is_absolute()) return nullptr;
+        for (const auto& part : relPath) {
+            if (part == "..") return nullptr;
+        }
+
+        std::error_code ec;
+        std::filesystem::path basePath = std::filesystem::weakly_canonical(std::filesystem::path(baseDir), ec);
+        if (ec) basePath = std::filesystem::path(baseDir);
+
+        std::filesystem::path fullPath = std::filesystem::weakly_canonical(basePath / relPath, ec);
+        if (ec) fullPath = basePath / relPath;
+
+        if (!std::filesystem::is_regular_file(fullPath, ec)) {
+            return nullptr;
+        }
+
+        wxString wxFullPath = wxString::FromUTF8(fullPath.string());
+        auto* stream = new wxFileInputStream(wxFullPath);
+        if (!stream->IsOk()) {
+            delete stream;
+            return nullptr;
+        }
+
+        return new wxFSFile(stream, uri, GuessImageMimeType(fullPath), wxEmptyString, wxDateTime::Now());
+    }
+
+private:
+    std::shared_ptr<MarkdownView::AssetBaseState> m_state;
+};
+#endif
+
+} // namespace
+
 MarkdownView::MarkdownView(wxWindow* parent, wxWindowID id,
                            const wxPoint& pos, const wxSize& size)
-    : wxPanel(parent, id, pos, size, wxBORDER_NONE) {
+    : wxPanel(parent, id, pos, size, wxBORDER_NONE)
+    , m_assetState(std::make_shared<AssetBaseState>()) {
     InitUI();
 }
 
@@ -142,12 +251,20 @@ void MarkdownView::InitWebView() {
         return;
     }
 
-    wxString fileUrl = "file:///" + templatePath;
-    fileUrl.Replace("\\", "/");
+    wxString fileUrl = ToFileUrl(templatePath);
 
     try {
-        m_webView = wxWebView::New(this, wxID_ANY, fileUrl, wxDefaultPosition, wxDefaultSize,
-                                   wxWebViewBackendDefault, wxBORDER_NONE);
+        // 使用两段式创建，确保在 WKWebView 构造前完成自定义协议处理器注册 (macOS 必须先于 Create 注册)
+        m_webView = wxWebView::New(wxWebViewBackendDefault);
+        if (m_webView) {
+#ifdef __APPLE__
+            m_webView->RegisterHandler(wxSharedPtr<wxWebViewHandler>(new LocalAssetWebViewHandler(m_assetState)));
+#endif
+            if (!m_webView->Create(this, wxID_ANY, fileUrl, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE)) {
+                delete m_webView;
+                m_webView = nullptr;
+            }
+        }
     } catch (...) {
         m_webView = nullptr;
         return;
@@ -237,8 +354,7 @@ void MarkdownView::InitWebView() {
         // 4. 允许初始模版页面 file:// 载入，严格拦截其它外部 file:// 页面跳转
         if (url.StartsWith("file://")) {
             wxString templatePath = FindHtmlTemplatePath();
-            wxString normTemplate = "file:///" + templatePath;
-            normTemplate.Replace("\\", "/");
+            wxString normTemplate = ToFileUrl(templatePath);
             if (url != normTemplate && !url.StartsWith(normTemplate + "?") && !url.StartsWith(normTemplate + "#")) {
                 event.Veto();
                 wxTheApp->CallAfter([url]() {
@@ -293,8 +409,15 @@ void MarkdownView::SetMarkdown(const std::string& markdown, const std::string& b
     if (m_rawMarkdown == markdown && m_baseDir == baseDir) {
         return;
     }
+    if (m_baseDir != baseDir) {
+        m_baseDir = baseDir;
+        ++m_baseDirVersion;
+        if (m_assetState) {
+            std::lock_guard<std::mutex> lock(m_assetState->mutex);
+            m_assetState->baseDir = m_baseDir;
+        }
+    }
     m_rawMarkdown = markdown;
-    m_baseDir = baseDir;
 
     // 仅在源码编辑模式下才同步给 TextCtrl，在排版模式下标记脏位延迟同步，彻底避免大量文本卡死 Win32 RichEdit
     if (m_currentMode == MarkdownViewMode::Source) {
@@ -332,10 +455,16 @@ void MarkdownView::DoRenderMarkdown(bool preserveScroll) {
         return;
 
     try {
-        // 桌面端预览基于 file:/// + <base id="baseTag"> 直接从本地磁盘懒加载 imgs/ 图片，
-        // 彻底避免在此处将所有本地图片编码为巨型 Base64 字符串导致 IPC 与 V8 内存暴涨
+        // 桌面端预览基于 <base id="baseTag"> 直接从本地磁盘懒加载 imgs/ 图片，
+        // macOS 通过 lingua-asset:// 自定义协议绕开 WKWebView file:// 跨目录沙盒限制，彻底避免 Base64 膨胀
+        std::string effectiveBase = m_baseDir;
+#ifdef __APPLE__
+        if (!m_baseDir.empty()) {
+            effectiveBase = "lingua-asset://doc-" + std::to_string(m_baseDirVersion) + "/";
+        }
+#endif
         std::string jsonMd = nlohmann::json(m_rawMarkdown).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-        std::string jsonBase = nlohmann::json(m_baseDir).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        std::string jsonBase = nlohmann::json(effectiveBase).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 
         wxString jsCall = "renderMarkdown(" + wxString::FromUTF8(jsonMd) + ", "
                         + wxString::FromUTF8(jsonBase) + ", "
@@ -392,6 +521,10 @@ void MarkdownView::SetViewMode(MarkdownViewMode mode) {
 void MarkdownView::Clear() {
     m_rawMarkdown.clear();
     m_baseDir.clear();
+    if (m_assetState) {
+        std::lock_guard<std::mutex> lock(m_assetState->mutex);
+        m_assetState->baseDir.clear();
+    }
     m_isTextCtrlDirty = false;
 
     if (m_textCtrl) {

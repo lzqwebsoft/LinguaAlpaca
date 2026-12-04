@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "ModelManager.hpp"
+#include "I18n.hpp"
 #include "engine/DocLayoutEngine.hpp"
 #include "core/document/DocumentPipeline.hpp"
 
@@ -117,7 +118,7 @@ namespace LinguaAlpaca {
 			if (onComplete) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Offline;
-				info.message = "未指定模型类型";
+				info.message = TR_STD("core.model.unspecified");
 				onComplete(false, info);
 			}
 			return;
@@ -130,7 +131,7 @@ namespace LinguaAlpaca {
 			if (targetModelPath.empty() || !FileExists(targetModelPath)) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "翻译模型未配置或文件不存在";
+				info.message = TR_STD("core.model.trans_missing");
 				info.activeType = type;
 				if (onComplete) onComplete(false, info);
 				return;
@@ -177,7 +178,7 @@ namespace LinguaAlpaca {
 				}
 
 				if (onProgress) {
-					onProgress("正在启动并装载翻译模型...");
+					onProgress(TR_STD("core.model.trans_starting"));
 				}
 
 				std::function<bool()> shouldAbort = [this, aliveToken, sessionId]() -> bool {
@@ -199,11 +200,11 @@ namespace LinguaAlpaca {
 				if (ok) {
 					m_transClient->SetServer(m_transServer);
 					finalInfo.state = ServerHealthState::Ready;
-					finalInfo.message = "翻译模型已成功就绪";
+					finalInfo.message = TR_STD("core.model.trans_ready");
 				}
 				else {
 					finalInfo.state = ServerHealthState::Error;
-					finalInfo.message = "翻译模型加载超时或启动失败";
+					finalInfo.message = TR_STD("core.model.trans_timeout");
 				}
 
 				m_isTransSwitching.store(false, std::memory_order_release);
@@ -220,7 +221,7 @@ namespace LinguaAlpaca {
 				targetMmprojPath.empty() || !FileExists(targetMmprojPath)) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "OCR 主模型或 mmproj 视觉投影器未配置或文件不存在";
+				info.message = TR_STD("core.model.ocr_missing");
 				info.activeType = type;
 				if (onComplete) onComplete(false, info);
 				return;
@@ -271,7 +272,7 @@ namespace LinguaAlpaca {
 				}
 
 				if (onProgress) {
-					onProgress("正在启动并装载 OCR 视觉识别引擎...");
+					onProgress(TR_STD("core.model.ocr_starting"));
 				}
 
 				std::function<bool()> shouldAbort = [this, aliveToken, sessionId]() -> bool {
@@ -293,11 +294,11 @@ namespace LinguaAlpaca {
 				if (ok) {
 					m_ocrClient->SetServer(m_ocrServer);
 					finalInfo.state = ServerHealthState::Ready;
-					finalInfo.message = "OCR 视觉模型已成功就绪";
+					finalInfo.message = TR_STD("core.model.ocr_ready");
 				}
 				else {
 					finalInfo.state = ServerHealthState::Error;
-					finalInfo.message = "OCR 视觉模型加载超时或启动失败";
+					finalInfo.message = TR_STD("core.model.ocr_timeout");
 				}
 
 				m_isOcrSwitching.store(false, std::memory_order_release);
@@ -322,7 +323,7 @@ namespace LinguaAlpaca {
 			if (resolvedPath.empty()) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "PP-DocLayout 版面分析模型未配置或文件不存在";
+				info.message = TR_STD("core.model.layout_missing");
 				info.activeType = type;
 				if (onComplete) onComplete(false, info);
 				return;
@@ -331,7 +332,7 @@ namespace LinguaAlpaca {
 			if (m_layoutEngine && m_layoutEngine->IsLoaded() && m_layoutEngine->GetModelPath() == resolvedPath) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Ready;
-				info.message = "PP-DocLayout ONNX 模型就绪";
+				info.message = TR_STD("core.model.layout_ready");
 				info.activeType = type;
 				info.currentModel = resolvedPath;
 				if (onComplete) onComplete(true, info);
@@ -342,7 +343,7 @@ namespace LinguaAlpaca {
 			std::thread([this, aliveToken, resolvedPath, appConfig, type, onProgress, onComplete]() {
 				if (!aliveToken->load()) return;
 				if (onProgress) {
-					onProgress("正在加载 PP-DocLayout 版面分析模型...");
+					onProgress(TR_STD("core.model.layout_loading"));
 				}
 
 				bool ok = m_layoutEngine->Initialize(resolvedPath, appConfig.layoutExecutionProvider, appConfig.layoutThreads);
@@ -352,10 +353,10 @@ namespace LinguaAlpaca {
 				finalInfo.currentModel = resolvedPath;
 				if (ok) {
 					finalInfo.state = ServerHealthState::Ready;
-					finalInfo.message = "PP-DocLayout ONNX 模型已成功就绪";
+					finalInfo.message = TR_STD("core.model.layout_loaded");
 				} else {
 					finalInfo.state = ServerHealthState::Error;
-					finalInfo.message = "PP-DocLayout 模型加载失败: " + m_layoutEngine->GetLastError();
+					finalInfo.message = TR_FMT_STD("core.model.layout_failed", m_layoutEngine->GetLastError());
 				}
 
 				{
@@ -403,10 +404,10 @@ namespace LinguaAlpaca {
 			info.currentModel = appConfig.modelPath;
 			if (appConfig.modelPath.empty() || !FileExists(appConfig.modelPath)) {
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "翻译模型未配置";
+				info.message = TR_STD("core.model.trans_unconfigured");
 			} else if (m_isTransSwitching.load(std::memory_order_acquire)) {
 				info.state = ServerHealthState::Loading;
-				info.message = "正在启动加载翻译模型中...";
+				info.message = TR_STD("core.model.trans_loading");
 			} else if (m_transServer) {
 				m_transServer->QueryHealth(info);
 				info.activeType = targetType;
@@ -420,10 +421,10 @@ namespace LinguaAlpaca {
 			if (appConfig.ocrModelPath.empty() || !FileExists(appConfig.ocrModelPath) ||
 				appConfig.ocrMmprojPath.empty() || !FileExists(appConfig.ocrMmprojPath)) {
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "OCR 视觉模型或 mmproj 未配置";
+				info.message = TR_STD("core.model.ocr_unconfigured");
 			} else if (m_isOcrSwitching.load(std::memory_order_acquire)) {
 				info.state = ServerHealthState::Loading;
-				info.message = "正在启动加载 OCR 视觉模型中...";
+				info.message = TR_STD("core.model.ocr_loading");
 			} else if (m_ocrServer) {
 				m_ocrServer->QueryHealth(info);
 				info.activeType = targetType;
@@ -437,18 +438,18 @@ namespace LinguaAlpaca {
 			info.currentModel = resolvedPath.empty() ? appConfig.layoutModelPath : resolvedPath;
 			if (m_layoutEngine && m_layoutEngine->IsLoaded()) {
 				info.state = ServerHealthState::Ready;
-				info.message = "PP-DocLayout ONNX 模型就绪";
+				info.message = TR_STD("core.model.layout_ready");
 			} else if (resolvedPath.empty()) {
 				info.state = ServerHealthState::Unconfigured;
-				info.message = "版面分析模型未配置 (默认启用智能启发式)";
+				info.message = TR_STD("core.model.layout_unconfigured");
 			} else {
 				info.state = ServerHealthState::Offline;
-				info.message = "版面分析模型未就绪";
+				info.message = TR_STD("core.model.layout_not_ready");
 			}
 		}
 		else {
 			info.state = ServerHealthState::Offline;
-			info.message = "未指定模型类型";
+			info.message = TR_STD("core.model.unspecified");
 		}
 
 		{
@@ -466,7 +467,7 @@ namespace LinguaAlpaca {
 		std::shared_ptr<std::atomic<bool>> taskCancelToken) {
 
 		if (!m_transClient) {
-			if (onComplete) onComplete(false, "", "翻译客户端未就绪");
+			if (onComplete) onComplete(false, "", TR_STD("core.model.trans_client_not_ready"));
 			return;
 		}
 
@@ -503,7 +504,7 @@ namespace LinguaAlpaca {
 			m_ocrClient->RecognizeStream(imagePath, taskType, "", "", onToken, onComplete, taskCancelToken);
 		}
 		else if (onComplete) {
-			onComplete("", false, "OCR 客户端未就绪");
+			onComplete("", false, TR_STD("core.model.ocr_client_not_ready"));
 		}
 	}
 

@@ -5,6 +5,7 @@
 #include <functional>
 #include "core/ModelManager.hpp"
 #include "theme/Theme.hpp"
+#include "i18n/I18nBinder.hpp"
 #include "widgets/SidebarNav.hpp"
 #include "widgets/CustomButton.hpp"
 #include "TextView.hpp"
@@ -30,6 +31,7 @@ public:
 private:
     void InitUI();
     void ApplyTheme();
+    void ApplyLanguage();
     void UpdateActiveViewTheme();
     void EnsureViewTheme(wxWindow* view, std::optional<ThemeMode>& appliedTheme, ThemeMode currentTheme, const std::function<void()>& updateFn);
     void OnThemeToggle(wxCommandEvent& event);
@@ -82,6 +84,9 @@ private:
     CustomButton* m_minBtn{nullptr};
     CustomButton* m_maxBtn{nullptr};
     CustomButton* m_closeBtn{nullptr};
+
+    I18nBinder m_i18n;
+    size_t m_langCallbackId{0};
 
     bool m_isDragging{false};
     wxPoint m_dragStartPos;

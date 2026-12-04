@@ -21,6 +21,7 @@ public:
 
     void SetActiveIndex(int index, bool triggerCallback = false);
     int GetActiveIndex() const { return m_selectedIndex; }
+    void SetItemLabels(const std::vector<wxString>& labels);
     void UpdateTheme() override;
 
     wxSize DoGetBestSize() const override;

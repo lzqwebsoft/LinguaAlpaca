@@ -38,6 +38,9 @@ public:
     // 更新深浅色主题
     void UpdateTheme();
 
+    // 响应多语言热切换
+    void ApplyLanguage();
+
     // 同步刷新语言胶囊标签
     void UpdateLanguageBadge();
 
@@ -116,6 +119,7 @@ private:
     wxPoint m_dragOffset;
     std::string m_lastSourceText;
     std::string m_currentFullText;
+    size_t m_langCallbackId{0};
 
     // 缩放状态与尺寸记忆
     bool m_isResizing{false};

@@ -1,4 +1,5 @@
 #include "OcrProgressPanel.hpp"
+#include "core/I18n.hpp"
 #include <algorithm>
 
 namespace LinguaAlpaca::UI {
@@ -16,6 +17,15 @@ OcrProgressPanel::OcrProgressPanel(wxWindow* parent, wxWindowID id,
         Refresh();
         event.Skip();
     });
+    SetIdle();
+}
+
+void OcrProgressPanel::ApplyLanguage() {
+    if (m_status == OcrProgressStatus::Idle) {
+        SetIdle();
+    } else {
+        Refresh();
+    }
 }
 
 wxSize OcrProgressPanel::DoGetBestSize() const {
@@ -27,11 +37,11 @@ void OcrProgressPanel::SetIdle(const wxString& hint) {
     m_percent = 0;
     m_curPage = 0;
     m_totalPages = 0;
-    m_title = L"两阶段文档解析流水线就绪";
+    m_title = TR("ocr.progress_panel.idle_title");
     if (!hint.IsEmpty()) {
         m_stageDesc = hint;
     } else {
-        m_stageDesc = L"PP-DocLayout 版面分析 (多栏排版/表格/公式拓扑重构) ➔ PaddleOCR-VL 视觉定向识别";
+        m_stageDesc = TR("ocr.progress_panel.idle_desc");
     }
     Refresh();
 }
@@ -39,7 +49,7 @@ void OcrProgressPanel::SetIdle(const wxString& hint) {
 void OcrProgressPanel::SetStarting(const wxString& message) {
     m_status = OcrProgressStatus::Starting;
     m_percent = 2;
-    m_title = L"准备解析流水线";
+    m_title = TR("ocr.progress_panel.starting_title");
     m_stageDesc = message;
     Refresh();
 }
@@ -51,9 +61,9 @@ void OcrProgressPanel::SetProgress(int curPage, int totalPages, int percent, con
     m_percent = std::clamp(percent, 0, 100);
 
     if (totalPages > 1) {
-        m_title = wxString::Format(L"正在解析文档 (第 %d / %d 页)", curPage, totalPages);
+        m_title = TR_FMT("ocr.progress_panel.running_multi", curPage, totalPages);
     } else {
-        m_title = L"正在解析图像文档";
+        m_title = TR("ocr.progress_panel.running_single");
     }
     m_stageDesc = stageDesc;
     Refresh();
@@ -64,14 +74,14 @@ void OcrProgressPanel::SetCompleted(int totalPages, const wxString& outputDir) {
     m_percent = 100;
     m_totalPages = totalPages;
     if (totalPages > 1) {
-        m_title = wxString::Format(L"✓ 文档解析完成 (共 %d 页已重构为 Markdown)", totalPages);
+        m_title = TR_FMT("ocr.progress_panel.completed_multi", totalPages);
     } else {
-        m_title = L"✓ 文档解析完成 (已结构化生成 Markdown)";
+        m_title = TR("ocr.progress_panel.completed_single");
     }
     if (!outputDir.IsEmpty()) {
-        m_stageDesc = L"结果已自动保存至: " + outputDir;
+        m_stageDesc = TR_FMT("ocr.progress_panel.saved_to", outputDir);
     } else {
-        m_stageDesc = L"表格、公式、插图与正文均已按阅读顺序完成结构化重构";
+        m_stageDesc = TR("ocr.progress_panel.completed_desc");
     }
     Refresh();
 }
@@ -79,21 +89,21 @@ void OcrProgressPanel::SetCompleted(int totalPages, const wxString& outputDir) {
 void OcrProgressPanel::SetCancelled(int completedPages, int totalPages, const wxString& message) {
     m_status = OcrProgressStatus::Cancelled;
     if (totalPages > 1 && completedPages > 0) {
-        m_title = wxString::Format(L"⏹ 解析已停止 (已成功保留前 %d 页识别结果)", completedPages);
+        m_title = TR_FMT("ocr.progress_panel.cancelled_multi", completedPages);
     } else {
-        m_title = L"⏹ 解析已停止 (已保留当前解析结果)";
+        m_title = TR("ocr.progress_panel.cancelled_single");
     }
     if (!message.IsEmpty()) {
         m_stageDesc = message;
     } else {
-        m_stageDesc = L"用户已中断解析，右侧文本框已保留当前所有已生成的 Markdown 结果";
+        m_stageDesc = TR("ocr.progress_panel.cancelled_desc");
     }
     Refresh();
 }
 
 void OcrProgressPanel::SetError(const wxString& errorMessage) {
     m_status = OcrProgressStatus::Error;
-    m_title = L"✕ 解析提示 / 异常";
+    m_title = TR("ocr.progress_panel.error_title");
     m_stageDesc = errorMessage;
     Refresh();
 }
@@ -261,13 +271,13 @@ void OcrProgressPanel::OnPaint(wxPaintEvent&) {
     case OcrProgressStatus::Error:
         pillBg = wxColour(239, 68, 68, 45);
         pillFg = wxColour(239, 68, 68);
-        pillText = L"异常";
+        pillText = TR("common.error_short");
         break;
     case OcrProgressStatus::Idle:
     default:
         pillBg = wxColour(120, 120, 120, 30);
         pillFg = p.textSecondary;
-        pillText = L"就绪";
+        pillText = TR("common.ready");
         break;
     }
 

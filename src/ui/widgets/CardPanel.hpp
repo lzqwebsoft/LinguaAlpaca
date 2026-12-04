@@ -3,6 +3,7 @@
 #include <vector>
 #include <functional>
 #include "../theme/Theme.hpp"
+#include "../i18n/ILocalizable.hpp"
 #include "TextCtrl.hpp"
 #include "MarkdownView.hpp"
 
@@ -21,13 +22,16 @@ struct CardToolIcon {
     std::function<void()> onClick;
 };
 
-class CardPanel : public wxPanel, public IThemeable {
+class CardPanel : public wxPanel, public IThemeable, public ILocalizable {
 public:
     CardPanel(wxWindow* parent, const wxString& title, bool isActiveBorder = false, bool enableMarkdown = false, wxWindowID id = wxID_ANY);
 
+    void SetTitle(const wxString& title);
     void AddToolIcon(int id, const char* svgContent, const wxString& tooltip, std::function<void()> onClick);
+    void SetToolIconTooltip(int id, const wxString& tooltip);
     void SetCharacterCount(size_t count);
     void UpdateTheme() override;
+    void ApplyLanguage() override;
 
     TextCtrl* GetTextCtrl() const;
     MarkdownView* GetMarkdownView() const { return m_markdownView; }

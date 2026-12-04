@@ -1,0 +1,719 @@
+{
+  "_meta": {
+    "code": "zh_CN",
+    "name": "简体中文",
+    "fallback": "zh_CN"
+  },
+  "about": {
+    "app_name": "LinguaAlpaca 灵驼译",
+    "check_failed": "检查更新失败",
+    "check_update_btn": "检查更新",
+    "checking_btn": "检查中...",
+    "checking_update": "正在检查新版本...",
+    "core_features": "核心特性",
+    "default_release_notes": "点击右侧按钮前往 GitHub Releases 页面获取最新安装包。",
+    "download_update_btn": "前往下载更新",
+    "feature": {
+      "1": "• 100% 纯本地端侧离线计算：零数据上传云端，彻底杜绝数据与隐私泄露隐患。",
+      "2": "• 原生双 llama-server 并发：支持大模型机器翻译与 OCR 视觉多模态独立并行调度。",
+      "3": "• 前沿大模型深度适配：{0} 多语言翻译与 {1} 视觉图文提取。",
+      "4": "• StarDict 本地词典秒查：内置海量本地多词典高速索引，全局鼠标划词悬浮窗即划即译。",
+      "5": "• 现代高分屏弹性流式 UI，支持深色/浅色/跟随系统主题。"
+    },
+    "new_version_banner": "🎉 发现新版本 v{0} 可供下载！",
+    "new_version_found": "发现新版本！",
+    "new_version_status": "✨ 发现新版本: v{0}",
+    "open_source": "开源项目",
+    "recheck_btn": "重新检查",
+    "slogan": "端侧多模态全能离线翻译助手",
+    "title": "关于 LinguaAlpaca",
+    "up_to_date": "✓ 当前已是最新版本",
+    "visit_github": "访问 GitHub 项目主页"
+  },
+  "app": {
+    "short_name": "译灵驼",
+    "title": "译灵驼 · LinguaAlpaca"
+  },
+  "bubble": {
+    "collapse_source": "收起原文",
+    "err": {
+      "model_not_ready": "模型未就绪: {0}\n请点击右上角「重新翻译」按钮重试。",
+      "start_failed": "模型启动失败: {0}\n请检查模型路径或点击重试。",
+      "translate_failed": "翻译失败: {0}\n\n请点击右上角「重新翻译」按钮重试。"
+    },
+    "retrying_msg": "正在重新连接模型并翻译...",
+    "show_source": "显示原文",
+    "source_hint": "输入或编辑待翻译文本 (Ctrl+Enter 翻译)...",
+    "source_retranslate_hint": "(Ctrl+Enter 重新翻译)",
+    "starting_engine": "正在启动翻译引擎...",
+    "status": {
+      "copied_sel": "已复制选中文本！",
+      "copied_target": "已复制译文到剪贴板！",
+      "done": "翻译完成 ({0})",
+      "failed": "推理失败 (点击重试)",
+      "model_not_ready": "模型未就绪 (点击重试)",
+      "retrying": "正在重试..."
+    },
+    "tooltip": {
+      "collapse_source": "折叠并隐藏原文",
+      "expand_source": "展开并显示原文",
+      "font_dec": "缩小字体 (A-)",
+      "font_inc": "放大字体 (A+)",
+      "pin": "固定窗口位置",
+      "retry": "重新翻译 (再次请求模型)",
+      "toggle_source": "点击展开/折叠原文",
+      "unpin": "已固定窗口位置 (再次点击取消固定)"
+    },
+    "translating": "正在翻译..."
+  },
+  "card": {
+    "char_count": "{0} 字符",
+    "tab": {
+      "rendered": "排版",
+      "source": "源码"
+    }
+  },
+  "common": {
+    "browse": "浏览",
+    "cancelled": "已取消",
+    "clear": "清空",
+    "copy_success": "复制成功",
+    "error": "错误",
+    "error_short": "异常",
+    "ready": "就绪",
+    "retry": "重试",
+    "tip": "提示"
+  },
+  "core": {
+    "model": {
+      "layout_failed": "PP-DocLayout 模型加载失败: {0}",
+      "layout_loaded": "PP-DocLayout ONNX 模型已成功就绪",
+      "layout_loading": "正在加载 PP-DocLayout 版面分析模型...",
+      "layout_missing": "PP-DocLayout 版面分析模型未配置或文件不存在",
+      "layout_not_ready": "版面分析模型未就绪",
+      "layout_ready": "PP-DocLayout ONNX 模型就绪",
+      "layout_unconfigured": "版面分析模型未配置 (默认启用智能启发式)",
+      "ocr_client_not_ready": "OCR 客户端未就绪",
+      "ocr_loading": "正在启动加载 OCR 视觉模型中...",
+      "ocr_missing": "OCR 主模型或 mmproj 视觉投影器未配置或文件不存在",
+      "ocr_ready": "OCR 视觉模型已成功就绪",
+      "ocr_starting": "正在启动并装载 OCR 视觉识别引擎...",
+      "ocr_timeout": "OCR 视觉模型加载超时或启动失败",
+      "ocr_unconfigured": "OCR 视觉模型或 mmproj 未配置",
+      "trans_client_not_ready": "翻译客户端未就绪",
+      "trans_loading": "正在启动加载翻译模型中...",
+      "trans_missing": "翻译模型未配置或文件不存在",
+      "trans_ready": "翻译模型已成功就绪",
+      "trans_starting": "正在启动并装载翻译模型...",
+      "trans_timeout": "翻译模型加载超时或启动失败",
+      "trans_unconfigured": "翻译模型未配置",
+      "unspecified": "未指定模型类型"
+    },
+    "server": {
+      "http_error": "服务返回错误代码: {0}",
+      "launch_failed": "llama-server 进程启动失败",
+      "launching": "正在拉起 llama-server 引擎进程...",
+      "load_timeout": "模型加载超时或启动失败",
+      "loading_port": "正在装载模型权重与分配计算资源 (端口 {0})...",
+      "loading_weights": "正在加载模型权重...",
+      "model_ready": "模型已成功就绪并正常运行",
+      "not_started": "服务未启动",
+      "probing": "连接探针中: {0}",
+      "ready": "服务已就绪",
+      "ready_port": "服务已就绪 (端口: {0})",
+      "starting": "服务正在启动...",
+      "waiting": "等待服务响应..."
+    }
+  },
+  "dict": {
+    "all_dicts": "全部已加载词典",
+    "badge": {
+      "loaded": "{0} 本词典 ({1} 词)",
+      "none": "未加载词典"
+    },
+    "copy_def_btn": "复制释义",
+    "empty_desc": "系统尚未在词典目录中检测到任何 StarDict 格式词典（.ifo / .idx / .dict 或 .dict.dz）。\n请点击下方按钮前往【设置 -> 词典设置】指定包含词典的目录。",
+    "empty_title": "未检测到本地 StarDict 词典",
+    "go_settings_btn": "前往词典设置",
+    "headword_placeholder": "输入单词开始查询",
+    "idle_hint": "在上方搜索栏输入英文或中文，支持即时联想候选词。\n点击左侧候选词列表可直接查看详细释义。",
+    "not_found": "未在已加载词典中检索到该单词的释义。\n\n提示：\n1. 请检查拼写是否正确\n2. 可尝试在【设置 -> 词典设置】中添加更多 StarDict 词典文件。",
+    "search_btn": "查询",
+    "search_placeholder": "输入要查询的单词或短语，按回车检索...",
+    "speak_btn": "发音",
+    "suggest_empty_hint": "输入单词开始联想...",
+    "suggest_title": "联想词列表",
+    "title": "词典查询",
+    "welcome_desc": "在上方输入框中输入英文或中文单词，即可快速查询本地 StarDict 词典的详细释义与音标。\n如未加载词典，请前往【设置 -> 词典设置】指定 StarDict 词典目录。",
+    "welcome_title": "欢迎使用 StarDict 本地词典",
+    "word_count_suffix": " ({0} 词)"
+  },
+  "image_preview": {
+    "close_tip": "关闭窗口 (Esc)",
+    "minimize_tip": "最小化",
+    "reset_btn": "1:1 重置",
+    "reset_tip": "恢复原始缩放与居中显示",
+    "title": "图片预览 (支持滚轮缩放 / 拖拽平移)"
+  },
+  "lang": {
+    "af": "南非荷兰语",
+    "am": "阿姆哈拉语",
+    "ar": "阿拉伯语",
+    "as": "阿萨姆语",
+    "auto": "自动检测",
+    "az": "阿塞拜疆语",
+    "ba": "巴什基尔语",
+    "be": "白俄罗斯语",
+    "bg": "保加利亚语",
+    "bn": "孟加拉语",
+    "bo": "藏语",
+    "ca": "加泰罗尼亚语",
+    "ceb": "宿务语",
+    "ckb": "中库尔德语",
+    "cs": "捷克语",
+    "cy": "威尔士语",
+    "da": "丹麦语",
+    "de": "德语",
+    "el": "希腊语",
+    "en": "英语",
+    "eo": "世界语",
+    "es": "西班牙语",
+    "et": "爱沙尼亚语",
+    "eu": "巴斯克语",
+    "fa": "波斯语",
+    "fi": "芬兰语",
+    "fr": "法语",
+    "ga": "爱尔兰语",
+    "gd": "苏格兰盖尔语",
+    "gl": "加利西亚语",
+    "gu": "古吉拉特语",
+    "he": "希伯来语",
+    "hi": "印地语",
+    "hr": "克罗地亚语",
+    "ht": "海地克里奥尔语",
+    "hu": "匈牙利语",
+    "hy": "亚美尼亚语",
+    "id": "印尼语",
+    "is": "冰岛语",
+    "it": "意大利语",
+    "ja": "日语",
+    "jv": "爪哇语",
+    "ka": "格鲁吉亚语",
+    "kk": "阿拉伯字母哈萨克语",
+    "kk-Cyrl": "西里尔哈萨克语",
+    "km": "高棉语",
+    "kn": "卡纳达语",
+    "ko": "韩语",
+    "ku": "库尔德语",
+    "ky": "吉尔吉斯语",
+    "lb": "卢森堡语",
+    "lo": "老挝语",
+    "lt": "立陶宛语",
+    "lv": "拉脱维亚语",
+    "mg": "马达加斯加语",
+    "mk": "马其顿语",
+    "ml": "马拉雅拉姆语",
+    "mn": "传统蒙古语",
+    "mn-Cyrl": "西里尔蒙古语",
+    "mr": "马拉地语",
+    "ms": "马来语",
+    "mt": "马耳他语",
+    "my": "缅甸语",
+    "nb": "挪威语",
+    "ne": "尼泊尔语",
+    "nl": "荷兰语",
+    "nn": "新挪威语",
+    "or": "奥里亚语",
+    "pa": "旁遮普语",
+    "pl": "波兰语",
+    "ps": "普什图语",
+    "pt": "葡萄牙语",
+    "ro": "罗马尼亚语",
+    "ru": "俄语",
+    "sa": "梵语",
+    "sd": "信德语",
+    "si": "僧伽罗语",
+    "sk": "斯洛伐克语",
+    "sl": "斯洛文尼亚语",
+    "so": "索马里语",
+    "sq": "阿尔巴尼亚语",
+    "sr": "塞尔维亚语",
+    "su": "巽他语",
+    "sv": "瑞典语",
+    "sw": "斯瓦希里语",
+    "ta": "泰米尔语",
+    "te": "泰卢固语",
+    "tg": "塔吉克语",
+    "th": "泰语",
+    "tk": "土库曼语",
+    "tl": "菲律宾语",
+    "tr": "土耳其语",
+    "tt": "鞑靼语",
+    "ug": "维吾尔语",
+    "uk": "乌克兰语",
+    "ur": "乌尔都语",
+    "uz": "乌兹别克语",
+    "vi": "越南语",
+    "war": "瓦瑞语",
+    "yi": "意第绪语",
+    "yue": "粤语",
+    "zh": "中文",
+    "zh-Hant": "繁体中文"
+  },
+  "langbar": {
+    "source": "源语言",
+    "swap_tip": "互换源语言与目标语言",
+    "target": "目标语言"
+  },
+  "log": {
+    "auto_scroll": "自动滚动",
+    "copy_all": "复制全部",
+    "filter": {
+      "all": "全部等级",
+      "label": "过滤"
+    },
+    "open_dir": "打开日志目录",
+    "title": "运行与诊断日志"
+  },
+  "main": {
+    "tooltip": {
+      "close": "关闭",
+      "maximize": "最大化 / 还原",
+      "minimize": "最小化到系统托盘",
+      "restore": "还原",
+      "theme": "切换明暗主题"
+    }
+  },
+  "markdown": {
+    "source_hint": "此处呈现 Markdown 源码与结构化文本..."
+  },
+  "menu": {
+    "clear": "清空",
+    "copy": "复制\tCtrl+C",
+    "cut": "剪切\tCtrl+X",
+    "paste": "粘贴\tCtrl+V",
+    "select_all": "全选\tCtrl+A"
+  },
+  "nav": {
+    "dict": "词典",
+    "log": "日志",
+    "ocr": "OCR",
+    "settings": "设置",
+    "text": "文本"
+  },
+  "ocr": {
+    "btn": {
+      "open_output_dir": "打开结果目录",
+      "preview": "预览",
+      "replace_doc": "替换文档",
+      "restart": "重新开始文档解析",
+      "resume": "继续文档解析 (第 {0}-{1} 页)",
+      "start": "开始文档解析",
+      "stop": "停止"
+    },
+    "ctx": {
+      "clear": "清除图片",
+      "paste_mac": "粘贴图片 (⌘V)",
+      "paste_win": "粘贴图片 (Ctrl+V)",
+      "preview": "预览图片",
+      "select_local": "选择本地图片..."
+    },
+    "dlg": {
+      "file_filter": "所有支持文件 (*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PDF 文档 (*.pdf)|*.pdf|图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件 (*.*)|*.*",
+      "select_doc": "选择待解析文档或图片"
+    },
+    "drop": {
+      "primary": "点击上传 或 拖拽/粘贴文档与图片",
+      "secondary_mac": "支持多页 PDF 及常见图片格式 (⌘V 粘贴)",
+      "secondary_win": "支持多页 PDF 及常见图片格式 (Ctrl+V 粘贴)"
+    },
+    "err": {
+      "interrupted": "文档解析中断或异常: {0} (已实时保存已完成部分)",
+      "model_not_ready": "OCR 视觉模型未就绪: {0} (请前往「系统偏好设置」检查模型配置)",
+      "pipeline_not_ready": "文档解析服务未就绪"
+    },
+    "export": {
+      "default_filename": "文档解析.html",
+      "dialog_title": "导出为单文件 HTML 网页",
+      "failed_msg": "导出 HTML 失败，请检查文件写入权限或磁盘空间。",
+      "file_filter": "HTML 网页 (*.html;*.htm)|*.html;*.htm",
+      "success_msg": "已成功导出单文件 HTML 网页！\n\n• 保存路径: {0}\n• 所有排版、公式、表格及截图已完全内嵌\n• 零网络依赖，任何浏览器双击即开\n\n是否立即在浏览器中打开查看？",
+      "success_title": "导出成功"
+    },
+    "figure_preview": "插图预览",
+    "figure_preview_named": "插图预览 - {0}",
+    "image_preview_named": "图片预览 - {0}",
+    "msg": {
+      "clipboard_empty_mac": "剪贴板中未找到图像数据或图片文件！\n\n提示：您可以使用系统截图快捷键 (Cmd+Shift+Control+4 或第三方截图工具) 截图后直接按 ⌘V 粘贴，也可以在访达 (Finder) 中复制图片文件后按 ⌘V 粘贴。",
+      "clipboard_empty_win": "剪贴板中未找到图像数据或图片文件！\n\n提示：您可以使用系统截图快捷键 (如 Win+Shift+S 或 Alt+A) 截图后直接按 Ctrl+V 粘贴，也可以在文件资源管理器中复制图片文件后按 Ctrl+V 粘贴。",
+      "complete_bilingual_note": "\n• 译文已保持与原文一致的 Markdown 格式插入对应段落下，便于对比与校对",
+      "complete_bilingual_suffix": "与双语对照翻译",
+      "complete_body": "端到端文档解析{0}已顺利完成！\n\n• 结构化图文排版 Markdown 已生成，支持 [排版] (富文本/公式/表格渲染) 与 [源码] 自由查看\n• 解析文件已自动落盘并保存至:\n  {1}\n\n  - 完整 Markdown 文档: *.md\n  - 结构化数据与切片插图: figures/\n\n• 数学公式与 OTSL 表格已按拓扑阅读顺序严格保真重构{2}\n• 如需单文件离线 HTML 网页，可随时点击卡片右上角工具栏导出",
+      "complete_title": "文档解析完成",
+      "copied": "Markdown 结果已复制到剪贴板！",
+      "manager_uninit": "服务管理器未初始化！",
+      "nothing_to_export": "当前暂无识别或翻译结果可导出！",
+      "output_dir_missing": "输出目录尚未生成或不存在！",
+      "stopped": "已停止解析，已保留当前生成的 Markdown 结果",
+      "temp_save_failed": "无法将待识别图像保存至临时文件，请检查系统临时目录读写权限！",
+      "upload_first": "请先上传、拖拽或从剪贴板粘贴一张待识别的 PDF 文档或图片！",
+      "user_cancelled": "用户已取消解析，已实时保存已生成的 Markdown 与 JSON 结果"
+    },
+    "opt": {
+      "bilingual": "双语对照翻译 ({0})",
+      "bilingual_tip": "启用后自动调用大模型翻译段落，并在原文下方保持一致的 Markdown 排版呈现译文",
+      "fast_text": "纯文本极速模式",
+      "fast_text_tip": "启用后对文字版 PDF 的正文与标题直接提取内嵌文本（跳过耗时视觉 OCR）；公式、表格及扫描页面仍自动使用 OCR 识别"
+    },
+    "pdf": {
+      "page_indicator": "{0} / {1} 页",
+      "page_tooltip": "第 {0} 页"
+    },
+    "pipeline": {
+      "prep_layout": "正在准备版面分析引擎: {0}",
+      "prep_ocr_single_stage": "单阶段模式，正在准备视觉模型 (llama.cpp): {0}",
+      "prep_ocr_two_stage": "版面分析引擎已就绪，正在准备视觉模型 (llama.cpp): {0}",
+      "prep_trans": "正在准备翻译大模型 (llama.cpp): {0}",
+      "resuming": "正在准备断点续传，将从第 {0} 页接续解析...",
+      "resuming_bilingual": "正在准备断点续传，将从第 {0} 页接续解析与双语对照翻译...",
+      "starting_fast": "正在启动 版面分析 - PDF极速文本提取(公式自动OCR) 文档解析流水线...",
+      "starting_fast_bilingual": "正在启动 版面分析 - PDF极速文本提取(公式自动OCR) - 双语对照翻译 流水线...",
+      "starting_ocr": "正在启动 版面分析 - 视觉OCR 文档解析流水线...",
+      "starting_ocr_bilingual": "正在启动 版面分析 - 视觉OCR - 双语对照翻译 端到端文档解析流水线..."
+    },
+    "progress": {
+      "image_ready": "图片已就绪，两阶段文档解析将自动定位表格、公式并转为 Markdown",
+      "pdf_ready": "PDF 文档已就绪 (共 {0} 页)，支持垂直滑动条或滚轮滑动翻页"
+    },
+    "progress_panel": {
+      "cancelled_desc": "用户已中断解析，右侧文本框已保留当前所有已生成的 Markdown 结果",
+      "cancelled_multi": "⏹ 解析已停止 (已成功保留前 {0} 页识别结果)",
+      "cancelled_single": "⏹ 解析已停止 (已保留当前解析结果)",
+      "completed_desc": "表格、公式、插图与正文均已按阅读顺序完成结构化重构",
+      "completed_multi": "✓ 文档解析完成 (共 {0} 页已重构为 Markdown)",
+      "completed_single": "✓ 文档解析完成 (已结构化生成 Markdown)",
+      "error_title": "✕ 解析提示 / 异常",
+      "idle_desc": "PP-DocLayout 版面分析 (多栏排版/表格/公式拓扑重构) ➔ PaddleOCR-VL 视觉定向识别",
+      "idle_title": "两阶段文档解析流水线就绪",
+      "running_multi": "正在解析文档 (第 {0} / {1} 页)",
+      "running_single": "正在解析图像文档",
+      "saved_to": "结果已自动保存至: {0}",
+      "starting_title": "准备解析流水线"
+    },
+    "result_card": "识别文本与 Markdown",
+    "result_hint": "上传 PDF 或图片后，识别结果与结构化 Markdown 将在此处呈现...",
+    "resume": {
+      "completed_msg": "检测到该文档之前已完成全部解析（共 {0} 页）。\n\n是否直接载入历史解析结果？\n\n• 点击「是」：载入历史图文排版与 Markdown 结果\n• 点击「否」：重新从头开始全新解析",
+      "completed_title": "发现历史解析结果",
+      "partial_msg": "检测到该文档存在未完成的历史解析记录（上次处理至第 {0} 页，共 {1} 页）：\n\n• 为保证数据完整无遗漏，将从旧一页（第 {0} 页）开始重新完整解析\n• 已确认的前 {2} 页内容将被完整保留，并与后续解析结果自动合并\n\n是否恢复进度并继续解析？\n\n• 点击「是」：从第 {0} 页继续解析并合并 Markdown 与 JSON\n• 点击「否」：放弃历史进度，重新从第 1 页开始全新解析",
+      "partial_title": "恢复解析进度提示",
+      "restored_progress": "已恢复至第 {0} / {1} 页进度，点击「继续文档解析」将从第 {2} 页重新解析并合并"
+    },
+    "status": {
+      "loading": "●  正在加载OCR模型...",
+      "ready": "●  OCR模型已就绪",
+      "unconfigured": "●  OCR模型未配置"
+    },
+    "title": "文档与图片 OCR 解析",
+    "tool": {
+      "clear": "清空内容",
+      "copy": "复制 Markdown/文本",
+      "export_html": "导出为独立网页 (HTML)",
+      "open_output": "打开输出文件夹",
+      "speak": "朗读内容"
+    }
+  },
+  "pipeline": {
+    "cancelled": "用户已取消解析"
+  },
+  "settings": {
+    "api": {
+      "copy_btn": "复制 API 地址",
+      "loading_ocr": "● 正在拉起或装载 OCR 模型中...",
+      "loading_trans": "● 正在拉起或装载权重中...",
+      "model_unconfigured": "● 模型未配置",
+      "offline": "● 服务状态: 离线 (未启动)",
+      "offline_hint": "● 服务离线 (调用或点击「启动服务」时自动运行)",
+      "running_port": "● 运行中 (端口: {0})",
+      "unconfigured_ocr": "● 未配置 OCR 主模型或 mmproj",
+      "unconfigured_trans": "● 未配置模型路径",
+      "url_active": "OpenAI 兼容接口: http://127.0.0.1:{0}/v1/chat/completions",
+      "url_pending": "OpenAI 兼容 API 接口: 待启动后分配",
+      "url_unconfigured": "OpenAI 兼容接口: 待配置并启动后分配"
+    },
+    "compute_accel": "计算加速",
+    "context": "上下文",
+    "dict": {
+      "badge_none": "● 未加载词典",
+      "badge_ready": "● 已就绪: {0} 本词典 ({1} 词)",
+      "dir_label": "词典目录",
+      "dir_placeholder": "指定包含 StarDict 词典 (.ifo / .idx / .dict) 的文件夹路径",
+      "download_label": "免费词典库下载：",
+      "download_link": "StarDict 免费离线词典库 (stardict.uber.space)",
+      "empty_desc": "请将包含 StarDict 词典（.ifo / .idx / .dict）的文件夹放入词典目录中，并点击上方「重新扫描词典」",
+      "empty_title": "暂无已识别加载的词典",
+      "format_dz_full": "DictZip 压缩格式 (.dz)",
+      "format_plain": "纯文本",
+      "format_plain_full": "纯文本未压缩 (.dict)",
+      "loaded_title": "当前已识别加载的词典：",
+      "rescan_btn": "重新扫描词典",
+      "save_btn": "保存词典设置",
+      "title": "本地 StarDict 词典设置",
+      "tooltip": "【{0}】\n• 词条数量: {1} 词条\n• 存储格式: {2}\n{3}• 描述文件: {4}",
+      "tooltip_version": "• 词典版本: v{0}\n",
+      "unnamed": "未命名词典",
+      "word_count_pill": "{0} 词"
+    },
+    "dlg": {
+      "browse_dict_dir": "选择 StarDict 词典存放目录",
+      "browse_layout": "选择 PP-DocLayout 版面分析模型文件",
+      "browse_mmproj": "选择 mmproj 视觉投影器文件路径",
+      "browse_ocr": "选择 OCR 主模型文件路径",
+      "browse_trans": "选择 GGUF 翻译大模型文件"
+    },
+    "gpu": {
+      "accel": "GPU 硬件加速 (-ngl 99)",
+      "cpu_only": "纯 CPU 计算模式 (-ngl 0)",
+      "custom": "自定义 GPU 层数"
+    },
+    "layout": {
+      "footer_tip": "说明: 由 ONNX Runtime 原生驱动，负责解析文档元素 (文本/表格/公式) 及拓扑阅读顺序。",
+      "onnx_label": "ONNX 模型",
+      "path_placeholder": "选择 PP-DocLayout ONNX 模型文件 (.onnx)",
+      "provider": {
+        "coreml": "CoreML 硬件加速 (Apple Silicon)",
+        "cpu": "CPU 高效多线程模式 (默认推荐)",
+        "directml": "DirectML 显卡硬件加速 (DirectX12)",
+        "hw": "硬件加速模式"
+      },
+      "save_btn": "保存版面配置",
+      "status_missing": "● 模型文件未找到",
+      "status_ready": "● 就绪 (ONNX 运行时)",
+      "test_btn": "测试模型加载",
+      "title": "文档版面分析模型 (Document Layout Analysis Model)"
+    },
+    "log": {
+      "file_location": "日志文件保存位置：{0}",
+      "save_btn": "保存日志设置",
+      "save_to_file": "保存运行日志到本地文件（便于问题排查与诊断）",
+      "title": "运行日志与诊断设置"
+    },
+    "model_download_label": "模型下载：",
+    "model_download_sep": "  |  模型下载：",
+    "model_name": {
+      "ocr": "OCR 视觉模型",
+      "trans": "翻译模型"
+    },
+    "msg": {
+      "api_copied": "{0} API 接口端点已复制到剪贴板：\n{1}",
+      "dict_rescanned": "扫描完成，已加载 {0} 本词典！",
+      "dict_saved": "词典目录设置已保存并重新扫描！",
+      "layout_invalid_path": "请先指定有效的 PP-DocLayout .onnx 模型文件或所在目录路径！",
+      "layout_saved": "文档版面分析模型配置已成功保存并装载！",
+      "layout_saved_missing": "配置已保存。提示：当前指定的 ONNX 版面分析模型文件路径尚未找到有效模型文件。",
+      "layout_test_failed": "文档版面分析模型加载失败:\n{0}",
+      "layout_test_ok": "文档版面分析模型测试成功！\n模型文件: {0}\nONNX Runtime 会话已成功构建，计算图优化完成并就绪！",
+      "log_disabled": "已关闭日志文件记录！",
+      "log_enabled": "已开启日志文件记录！",
+      "ocr_check_failed_header": "OCR 模型配置校验失败:\n",
+      "ocr_main_missing": " - 主模型路径无效或文件缺失\n",
+      "ocr_mmproj_missing": " - mmproj 视觉投影器路径无效或文件缺失\n",
+      "ocr_saved": "OCR 主模型与 mmproj 视觉投影器配置已成功保存！",
+      "ocr_saved_missing": "配置已保存。提示：请检查 OCR 主模型与 mmproj 视觉投影器文件路径是否有效。",
+      "ocr_start_failed": "OCR 视觉模型服务启动失败: {0}",
+      "ocr_started": "OCR 视觉识别服务已成功启动！\n运行端口: {0}\nAPI端点: http://127.0.0.1:{0}/v1/chat/completions",
+      "ocr_stopped": "OCR 视觉模型服务已停止。",
+      "ocr_test_failed": "OCR 视觉模型测试失败: {0}",
+      "ocr_test_ok": "OCR 视觉模型运行正常！\n端口: {0}\n端点: http://127.0.0.1:{0}/v1/chat/completions",
+      "ocr_test_tip": "测试 OCR 模型提示",
+      "selection_saved": "划词配置已保存并即时生效！",
+      "start_failed": "服务启动失败",
+      "start_success": "服务启动成功",
+      "test_failed_title": "测试模型失败",
+      "test_ok_title": "测试模型成功",
+      "title": "系统设置",
+      "trans_invalid_path": "请先配置合法的 .gguf 翻译模型文件路径！",
+      "trans_saved": "翻译模型配置已成功保存！",
+      "trans_saved_missing": "配置已保存。提示：当前指定的 GGUF 翻译模型文件路径尚未找到有效文件。",
+      "trans_start_failed": "翻译模型服务启动失败: {0}",
+      "trans_started": "翻译模型服务已成功启动！\n运行端口: {0}\nAPI端点: http://127.0.0.1:{0}/v1/chat/completions",
+      "trans_stopped": "翻译模型服务已停止。",
+      "trans_test_failed": "翻译模型测试失败: {0}",
+      "trans_test_ok": "翻译模型运行正常！\n端口: {0}\n端点: http://127.0.0.1:{0}/v1/chat/completions"
+    },
+    "ngl_layers": "-ngl 层数",
+    "ocr": {
+      "footer_tip": "提示: 视觉模型需配合 mmproj 使用 (<= 8GB 显存建议 CPU 模式)。",
+      "gpu": {
+        "cpu_recommended": "纯 CPU 计算模式 (-ngl 0, 推荐)"
+      },
+      "main_label": "主模型",
+      "main_placeholder": "选择 OCR 主模型文件路径",
+      "mmproj_offload": "启用 mmproj 视觉投影器 GPU 硬件加速（显存 < 8GB 建议取消勾选，使用 CPU 运行）",
+      "mmproj_placeholder": "选择 mmproj 视觉投影器文件路径",
+      "title": "OCR 视觉识别模型 (Vision OCR Model)"
+    },
+    "open_dir": "打开目录",
+    "open_model_dir": "打开模型目录",
+    "port": "端口",
+    "port_auto_hint": "0(自动)",
+    "pref": {
+      "about_btn": "关于 LinguaAlpaca",
+      "about_desc": "查看应用版本、项目初衷、开源协议与主页链接",
+      "about_title": "关于 LinguaAlpaca",
+      "lang": {
+        "auto": "跟随系统 (Auto)"
+      },
+      "language_desc": "切换软件界面显示语言，选择后立即生效",
+      "language_label": "界面语言",
+      "theme": {
+        "dark": "暗色模式",
+        "light": "浅色模式",
+        "system": "跟随系统"
+      },
+      "theme_title": "主题外观选择",
+      "title": "界面外观、语言与关于"
+    },
+    "save_config": "保存配置",
+    "selection": {
+      "enable": "启用全局划词翻译（选中文本后在光标旁显示悬浮按钮）",
+      "key": {
+        "alt": "Alt 键",
+        "ctrl": "Ctrl 键 (推荐)",
+        "shift": "Shift 键"
+      },
+      "mode": {
+        "click": "③ 双击划词 / 三击划段（双击选词或三击选段触发）",
+        "direct": "① 鼠标直接划词（拖拽选中文本后自动检测）",
+        "modifier": "② 划词 + 辅助按键（按住辅助按键划词触发）"
+      },
+      "mode_title": "划词触发模式",
+      "modifier_label": "辅助触发按键",
+      "preserve_clip": "保护剪贴板（划词提取完成后自动恢复系统原剪贴板内容，避免污染复制历史）",
+      "save_btn": "保存划词设置",
+      "title": "全局划词翻译设置"
+    },
+    "start_restart": "启动 / 重启服务",
+    "status": {
+      "loading": "● 正在加载中...",
+      "offline_ready": "● 服务离线 (已就绪)",
+      "ready_port": "● 已就绪 (端口: {0})",
+      "unconfigured": "● 未配置模型",
+      "unconfigured_short": "● 未配置"
+    },
+    "stop_service": "停止服务",
+    "subtitle": "管理离线模型、划词交互、词典与系统偏好",
+    "tab": {
+      "dict": "本地词典",
+      "general": "常规偏好",
+      "models": "模型服务",
+      "selection": "划词翻译"
+    },
+    "test_inference": "测试推理",
+    "test_model": "测试模型",
+    "title": "系统偏好设置",
+    "trans": {
+      "file_label": "模型文件",
+      "file_placeholder": "选择 GGUF 模型文件路径",
+      "parallel": {
+        "1": "1 - 串行（省显存）",
+        "2": "2 - 并行 x2",
+        "3": "3 - 并行 x3",
+        "4": "4 - 并行 x4"
+      },
+      "parallel_hint": "（文档翻译并行度，越大越快；修改后需重启翻译服务生效）",
+      "parallel_label": "翻译并发",
+      "parallel_tip": "文档双语翻译时并发提交的元素数量：数值越大速度越快，但每槽可用上下文越小。\n建议与翻译服务并发槽位数保持一致（默认 1 为串行）。",
+      "title": "翻译模型 (Text Translation Model)"
+    }
+  },
+  "splash": {
+    "all_ready": "全部模块初始化就绪，正在开启应用...",
+    "badge": {
+      "dict": "StarDict 词典",
+      "llama": "llama.cpp 引擎",
+      "ocr": "多模态 OCR"
+    },
+    "checking_trans_model": "正在检查本地翻译模型引擎配置...",
+    "config_loaded": "核心配置与日志系统加载完毕",
+    "dict_loaded": "已载入离线词典《{0}》(共 {1} 词条)",
+    "dict_more_suffix": " 等 {0} 部",
+    "dict_ready_empty": "词典模块就绪 (可稍后在设置中导入词典)",
+    "dict_ready_unconfigured": "词典模块就绪 (未配置词典目录)",
+    "entering_app": "初始化完成，正在进入应用...",
+    "init_env": "正在初始化运行环境...",
+    "init_selection": "正在初始化全局划词监听与悬浮气泡...",
+    "loading_config": "正在解析核心配置与基础运行环境...",
+    "loading_dict_index": "正在解析离线词典索引与词条缓存...",
+    "scanning_dicts": "正在检索并扫描本地 StarDict 词典库...",
+    "slogan": "凭本地之智，见世界之全 —— 端侧多模态全能离线翻译助手",
+    "starting": "正在启动 LinguaAlpaca...",
+    "starting_trans_model": "正在拉起翻译模型: {0}",
+    "trans_engine_status": "翻译引擎: {0}",
+    "trans_error": "翻译模型加载异常: {0}",
+    "trans_ready": "翻译大模型服务已正常运行并就绪",
+    "trans_unconfigured": "翻译模型未配置 (可在主界面设置中选择)"
+  },
+  "status": {
+    "error": "●  服务异常",
+    "listening": "●  监听中",
+    "loading_model": "●  正在加载模型...",
+    "model_unconfigured": "●  模型未配置",
+    "offline": "●  服务离线",
+    "ready": "●  已就绪",
+    "trans_unconfigured": "●  翻译模型未配置"
+  },
+  "text": {
+    "btn": {
+      "copy_target": "复制译文",
+      "stop": "中断翻译",
+      "swap": "交换",
+      "translate": "翻译"
+    },
+    "clear_source": "清空原文",
+    "copy_target": "复制译文",
+    "err": {
+      "manager_uninit": "错误: 模型服务管理器未初始化",
+      "model_not_ready": "翻译模型未就绪: {0}\n\n请先前往「系统设置」检查并配置翻译模型文件路径。",
+      "translate_failed": "翻译出错: {0}"
+    },
+    "msg": {
+      "copied": "译文已成功复制到剪贴板！",
+      "interrupted": "\n\n[⏹ 翻译已被用户中断]",
+      "loading_model": "正在加载翻译模型: {0}\n请稍候...",
+      "starting_model": "正在启动/检查翻译模型，请稍候..."
+    },
+    "paste_source": "粘贴文本",
+    "perm": {
+      "grant_btn": "去授权",
+      "grant_tip": "打开系统设置以授予辅助功能权限，以开启全局划词翻译与选区取词",
+      "needs_restart": "●  权限已开 (需重启)",
+      "not_granted": "●  划词辅助功能未授权",
+      "restart_btn": "重启生效",
+      "restart_tip": "辅助功能权限已允许！点击立即重启应用以重新加载 Ad-hoc 签名授权凭据并激活划词服务"
+    },
+    "source_card": "原文",
+    "speak_source": "朗读原文",
+    "speak_target": "朗读译文",
+    "target_card": "译文",
+    "title": "文本翻译"
+  },
+  "tray": {
+    "exit": "退出",
+    "show": "显示主界面"
+  },
+  "welcome": {
+    "footer": "全本地端侧离线运算 · 零云端数据交互 · 彻底保护隐私安全",
+    "go_settings": "前往设置配置模型",
+    "guide": {
+      "dict": "• 本地词典支持：StarDict 免费离线词典库 (.ifo / .idx / .dict 格式秒查)",
+      "ocr": "• 文档与图片 OCR：支持 {0} 视觉多模态模型，精准还原表格与数学公式",
+      "translation": "• 本地翻译模型：支持 {0} 等 GGUF 大模型，全离线高速流式翻译"
+    },
+    "guide_title": "初次使用请先配置离线大模型或词典",
+    "heading": "欢迎使用 LinguaAlpaca 灵驼译",
+    "later": "稍后再说",
+    "subtitle": "凭本地之智，见世界之全 —— 端侧多模态全能离线翻译助手",
+    "title": "欢迎使用 LinguaAlpaca"
+  }
+}

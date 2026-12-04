@@ -1,4 +1,5 @@
 #include "OcrView.hpp"
+#include "core/I18n.hpp"
 #include "core/ClipboardHelper.hpp"
 #include "core/WinTtsHelper.hpp"
 #include "core/pdf/PdfHelper.hpp"
@@ -78,7 +79,7 @@ void OcrView::InitUI() {
     wxBitmapBundle titleBundle = IconManager::GetIconBundle(SVG::OCR, wxSize(24, 24), palette.accentPrimary);
     wxStaticBitmap* titleIcon = new wxStaticBitmap(this, wxID_ANY, titleBundle);
 
-    m_titleText = new wxStaticText(this, wxID_ANY, L"文档与图片 OCR 解析");
+    m_titleText = new wxStaticText(this, wxID_ANY, TR("ocr.title"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::DisplayTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
@@ -105,14 +106,14 @@ void OcrView::InitUI() {
     wxBitmapBundle uploadBundle = IconManager::GetIconBundle(SVG::CLOUD_UPLOAD, wxSize(44, 44), palette.accentPrimary);
     m_uploadIconBmp = new wxStaticBitmap(m_dropzonePanel, wxID_ANY, uploadBundle);
 
-    m_dropTextPrimary = new wxStaticText(m_dropzonePanel, wxID_ANY, L"点击上传 或 拖拽/粘贴文档与图片");
+    m_dropTextPrimary = new wxStaticText(m_dropzonePanel, wxID_ANY, TR("ocr.drop.primary"));
     m_dropTextPrimary->SetFont(ThemeFont::GetFont(FontRole::Body, true));
     m_dropTextPrimary->SetForegroundColour(palette.textPrimary);
 
 #ifdef __APPLE__
-    m_dropTextSecondary = new wxStaticText(m_dropzonePanel, wxID_ANY, L"支持多页 PDF 及常见图片格式 (⌘V 粘贴)");
+    m_dropTextSecondary = new wxStaticText(m_dropzonePanel, wxID_ANY, TR("ocr.drop.secondary_mac"));
 #else
-    m_dropTextSecondary = new wxStaticText(m_dropzonePanel, wxID_ANY, L"支持多页 PDF 及常见图片格式 (Ctrl+V 粘贴)");
+    m_dropTextSecondary = new wxStaticText(m_dropzonePanel, wxID_ANY, TR("ocr.drop.secondary_win"));
 #endif
     m_dropTextSecondary->SetFont(ThemeFont::GetFont(FontRole::Caption));
     m_dropTextSecondary->SetForegroundColour(palette.textSecondary);
@@ -203,7 +204,7 @@ void OcrView::InitUI() {
 
                     // 2. 左上角「页数」胶囊 (仅在鼠标进入左侧区域时显示，颜色与右上角预览按钮完全统一)
                     if (m_isPdfDoc && m_pdfTotalPages > 1) {
-                        wxString pageStr = wxString::Format(L"%d / %d 页", m_pdfCurrentPage + 1, m_pdfTotalPages);
+                        wxString pageStr = TR_FMT("ocr.pdf.page_indicator", m_pdfCurrentPage + 1, m_pdfTotalPages);
                         gc->SetFont(ThemeFont::GetFont(FontRole::Control, true), topText);
                         double pTw = 0, pTh = 0;
                         gc->GetTextExtent(pageStr, &pTw, &pTh);
@@ -239,14 +240,15 @@ void OcrView::InitUI() {
                     wxFont topFont = ThemeFont::GetFont(FontRole::Control, true);
                     gc->SetFont(topFont, topText);
                     double eyeTw = 0, eyeTh = 0;
-                    gc->GetTextExtent(L"预览", &eyeTw, &eyeTh);
+                    wxString previewLabel = TR("ocr.btn.preview");
+                    gc->GetTextExtent(previewLabel, &eyeTw, &eyeTh);
 
                     double topContentW = topIconSz.x + 4_dip + eyeTw;
                     double topStartX = topBtnX + (topBtnW - topContentW) / 2.0;
                     if (eyeBmp.IsOk()) {
                         gc->DrawBitmap(eyeBmp, topStartX, topBtnY + (topBtnH - topIconSz.y) / 2.0, topIconSz.x, topIconSz.y);
                     }
-                    gc->DrawText(L"预览", topStartX + topIconSz.x + 4_dip, topBtnY + (topBtnH - eyeTh) / 2.0);
+                    gc->DrawText(previewLabel, topStartX + topIconSz.x + 4_dip, topBtnY + (topBtnH - eyeTh) / 2.0);
 
                     // 4. 居中「替换文档」按钮 (仅在非识别状态下显示)
                     if (m_currentState != OcrTaskState::Recognizing) {
@@ -269,14 +271,15 @@ void OcrView::InitUI() {
                         wxFont centerFont = ThemeFont::GetFont(FontRole::Control, true);
                         gc->SetFont(centerFont, *wxWHITE);
                         double cTw = 0, cTh = 0;
-                        gc->GetTextExtent(L" 替换文档", &cTw, &cTh);
+                        wxString replaceLabel = L" " + TR("ocr.btn.replace_doc");
+                        gc->GetTextExtent(replaceLabel, &cTw, &cTh);
 
                         double centerContentW = centerIconSz.x + 4_dip + cTw;
                         double centerStartX = centerBtnX + (centerBtnW - centerContentW) / 2.0;
                         if (cloudBmp.IsOk()) {
                             gc->DrawBitmap(cloudBmp, centerStartX, centerBtnY + (centerBtnH - centerIconSz.y) / 2.0, centerIconSz.x, centerIconSz.y);
                         }
-                        gc->DrawText(L" 替换文档", centerStartX + centerIconSz.x + 4_dip, centerBtnY + (centerBtnH - cTh) / 2.0);
+                        gc->DrawText(replaceLabel, centerStartX + centerIconSz.x + 4_dip, centerBtnY + (centerBtnH - cTh) / 2.0);
                     } else {
                         m_centerBtnRect = wxRect();
                     }
@@ -312,7 +315,7 @@ void OcrView::InitUI() {
                             // 悬停或拖拽滑块时，在滑块左侧绘制实时浮动页码指示气泡 (样式与预览按钮完全统一)
                             if (m_isHoveringPdfSlider || m_isDraggingPdfSlider) {
                                 int displayPage = m_isDraggingPdfSlider ? (m_pdfCurrentPage + 1) : (m_sliderHoverPage + 1);
-                                wxString tipStr = wxString::Format(L"第 %d 页", displayPage);
+                                wxString tipStr = TR_FMT("ocr.pdf.page_tooltip", displayPage);
                                 gc->SetFont(ThemeFont::GetFont(FontRole::Control, true), topText);
                                 double tTw = 0, tTh = 0;
                                 gc->GetTextExtent(tipStr, &tTw, &tTh);
@@ -361,9 +364,9 @@ void OcrView::InitUI() {
     contentSizer->Add(m_dropzonePanel, 45, wxEXPAND | wxRIGHT, Layout::CardGap());
 
     // Right Column: Recognized Text Card (Ratio 55%)
-    m_resultCard = new CardPanel(this, L"识别文本与 Markdown", true, true);
+    m_resultCard = new CardPanel(this, TR("ocr.result_card"), true, true);
     if (m_resultCard->GetTextCtrl()) {
-        m_resultCard->GetTextCtrl()->SetHint(L"上传 PDF 或图片后，识别结果与结构化 Markdown 将在此处呈现...");
+        m_resultCard->GetTextCtrl()->SetHint(TR("ocr.result_hint"));
     }
 
     if (m_resultCard->GetMarkdownView()) {
@@ -378,7 +381,7 @@ void OcrView::InitUI() {
                         wxMemoryInputStream memStream(buf.GetData(), buf.GetDataLen());
                         wxImage img;
                         if (img.LoadFile(memStream)) {
-                            ImagePreviewDialog dialog(this, img, L"插图预览");
+                            ImagePreviewDialog dialog(this, img, TR("ocr.figure_preview"));
                             dialog.ShowModal();
                             return;
                         }
@@ -428,14 +431,14 @@ void OcrView::InitUI() {
             if (wxFileExists(targetFile)) {
                 wxImage img;
                 if (img.LoadFile(targetFile)) {
-                    ImagePreviewDialog dialog(this, img, L"插图预览 - " + wxFileName(targetFile).GetFullName());
+                    ImagePreviewDialog dialog(this, img, TR_FMT("ocr.figure_preview_named", wxFileName(targetFile).GetFullName()));
                     dialog.ShowModal();
                 }
             }
         });
     }
 
-    m_resultCard->AddToolIcon(1, SVG::SPEAKER, L"朗读内容", [this]() {
+    m_resultCard->AddToolIcon(1, SVG::SPEAKER, TR("ocr.tool.speak"), [this]() {
         if (!m_resultCard)
             return;
         if (!m_lastMarkdownResult.IsEmpty()) {
@@ -450,7 +453,7 @@ void OcrView::InitUI() {
         }
     });
 
-    m_resultCard->AddToolIcon(2, SVG::COPY, L"复制 Markdown/文本", [this]() {
+    m_resultCard->AddToolIcon(2, SVG::COPY, TR("ocr.tool.copy"), [this]() {
         if (!m_resultCard)
             return;
         wxString textToCopy = m_lastMarkdownResult;
@@ -458,15 +461,15 @@ void OcrView::InitUI() {
             textToCopy = m_resultCard->GetTextCtrl()->GetValue();
         }
         if (!textToCopy.IsEmpty() && ClipboardHelper::SetClipboardText(textToCopy.ToUTF8().data())) {
-            wxMessageBox(L"Markdown 结果已复制到剪贴板！", L"提示", wxOK | wxICON_INFORMATION, this);
+            wxMessageBox(TR("ocr.msg.copied"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
         }
     });
 
-    m_resultCard->AddToolIcon(3, SVG::FOLDER_OPEN, L"打开输出文件夹", [this]() { OpenOutputDir(); });
+    m_resultCard->AddToolIcon(3, SVG::FOLDER_OPEN, TR("ocr.tool.open_output"), [this]() { OpenOutputDir(); });
 
-    m_resultCard->AddToolIcon(4, SVG::EXPORT, L"导出为独立网页 (HTML)", [this]() { ExportToHtml(); });
+    m_resultCard->AddToolIcon(4, SVG::EXPORT, TR("ocr.tool.export_html"), [this]() { ExportToHtml(); });
 
-    m_resultCard->AddToolIcon(5, SVG::CLEAR, L"清空内容", [this]() {
+    m_resultCard->AddToolIcon(5, SVG::CLEAR, TR("ocr.tool.clear"), [this]() {
         if (!m_resultCard)
             return;
         WinTtsHelper::GetInstance().Stop();
@@ -485,7 +488,7 @@ void OcrView::InitUI() {
                 GetSizer()->Layout();
         }
         if (m_recognizeBtn) {
-            m_recognizeBtn->SetLabel(L"开始文档解析");
+            m_recognizeBtn->SetLabel(TR("ocr.btn.start"));
         }
     });
 
@@ -500,35 +503,35 @@ void OcrView::InitUI() {
     // 3. Bottom Action Bar: Recognize / Stop / OpenFolder / Translate Buttons
     wxBoxSizer* bottomSizer = new wxBoxSizer(wxHORIZONTAL);
 
-    m_recognizeBtn = new CustomButton(this, wxID_ANY, L"开始文档解析", ButtonStyle::Primary, wxDefaultPosition, dip(-1, 42));
+    m_recognizeBtn = new CustomButton(this, wxID_ANY, TR("ocr.btn.start"), ButtonStyle::Primary, wxDefaultPosition, dip(-1, 42));
     m_recognizeBtn->SetMinSize(dip(155, 42));
     m_recognizeBtn->SetIcon(SVG::LAYOUT, dip(16, 16), *wxWHITE);
 
-    m_stopBtn = new CustomButton(this, wxID_ANY, L"停止", ButtonStyle::Danger, wxDefaultPosition, dip(145, 42));
+    m_stopBtn = new CustomButton(this, wxID_ANY, TR("ocr.btn.stop"), ButtonStyle::Danger, wxDefaultPosition, dip(145, 42));
     m_stopBtn->SetIcon(SVG::STOP, dip(16, 16), *wxWHITE);
     m_stopBtn->Hide();
 
     m_enableTranslateCheck = new CustomButton(this, wxID_ANY,
-                                              L"双语对照翻译 (" + wxString::FromUTF8(ModelPresets::Translation::kShortName) + L")",
+                                              TR_FMT("ocr.opt.bilingual", ModelPresets::Translation::kShortName),
                                               ButtonStyle::CheckBox);
     m_enableTranslateCheck->SetValue(false);
     m_enableTranslateCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_enableTranslateCheck->SetForegroundColour(palette.textPrimary);
-    m_enableTranslateCheck->SetToolTip(L"启用后自动调用大模型翻译段落，并在原文下方保持一致的 Markdown 排版呈现译文");
+    m_enableTranslateCheck->SetToolTip(TR("ocr.opt.bilingual_tip"));
     m_enableTranslateCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) {
         PersistDocumentConfigOption("translate_enabled", ev.IsChecked());
     });
 
-    m_fastTextModeCheck = new CustomButton(this, wxID_ANY, L"纯文本极速模式", ButtonStyle::CheckBox);
+    m_fastTextModeCheck = new CustomButton(this, wxID_ANY, TR("ocr.opt.fast_text"), ButtonStyle::CheckBox);
     m_fastTextModeCheck->SetValue(false);
     m_fastTextModeCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_fastTextModeCheck->SetForegroundColour(palette.textPrimary);
-    m_fastTextModeCheck->SetToolTip(L"启用后对文字版 PDF 的正文与标题直接提取内嵌文本（跳过耗时视觉 OCR）；公式、表格及扫描页面仍自动使用 OCR 识别");
+    m_fastTextModeCheck->SetToolTip(TR("ocr.opt.fast_text_tip"));
     m_fastTextModeCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) {
         PersistDocumentConfigOption("fast_text_mode", ev.IsChecked());
     });
 
-    m_openFolderBtn = new CustomButton(this, wxID_ANY, L"打开结果目录", ButtonStyle::Secondary, wxDefaultPosition, dip(155, 42));
+    m_openFolderBtn = new CustomButton(this, wxID_ANY, TR("ocr.btn.open_output_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(165, 42));
     m_openFolderBtn->SetIcon(SVG::FOLDER_OPEN, dip(16, 16), palette.textPrimary);
     m_openFolderBtn->Hide();
 
@@ -602,6 +605,52 @@ void OcrView::InitUI() {
             }
         });
     }
+
+    m_i18n.BindLabel(m_titleText, "ocr.title");
+    m_i18n.BindLabel(m_dropTextPrimary, "ocr.drop.primary");
+#ifdef __APPLE__
+    m_i18n.BindLabel(m_dropTextSecondary, "ocr.drop.secondary_mac");
+#else
+    m_i18n.BindLabel(m_dropTextSecondary, "ocr.drop.secondary_win");
+#endif
+    m_i18n.BindCustom(m_resultCard, [](CardPanel* c) {
+        c->SetTitle(TR("ocr.result_card"));
+        if (c->GetTextCtrl()) {
+            c->GetTextCtrl()->SetHint(TR("ocr.result_hint"));
+        }
+        c->SetToolIconTooltip(1, TR("ocr.tool.speak"));
+        c->SetToolIconTooltip(2, TR("ocr.tool.copy"));
+        c->SetToolIconTooltip(3, TR("ocr.tool.open_output"));
+        c->SetToolIconTooltip(4, TR("ocr.tool.export_html"));
+        c->SetToolIconTooltip(5, TR("ocr.tool.clear"));
+    });
+    m_i18n.BindLabel(m_stopBtn, "ocr.btn.stop");
+    m_i18n.BindCustom(m_enableTranslateCheck, [](CustomButton* b) {
+        b->SetLabel(TR_FMT("ocr.opt.bilingual", ModelPresets::Translation::kShortName));
+        b->SetToolTip(TR("ocr.opt.bilingual_tip"));
+    });
+    m_i18n.BindLabel(m_fastTextModeCheck, "ocr.opt.fast_text");
+    m_i18n.BindTooltip(m_fastTextModeCheck, "ocr.opt.fast_text_tip");
+    m_i18n.BindLabel(m_openFolderBtn, "ocr.btn.open_output_dir");
+    m_i18n.BindAction([this]() {
+        UpdateStatusBadge();
+        if (m_recognizeBtn) {
+            if (m_resumeFromPage > 0 && m_pdfTotalPages > 0) {
+                m_recognizeBtn->SetLabel(TR_FMT("ocr.btn.resume", m_resumeFromPage + 1, m_pdfTotalPages));
+            } else if (!m_lastMarkdownResult.IsEmpty()) {
+                m_recognizeBtn->SetLabel(TR("ocr.btn.restart"));
+            } else {
+                m_recognizeBtn->SetLabel(TR("ocr.btn.start"));
+            }
+        }
+        if (m_dropzonePanel) {
+            m_dropzonePanel->Refresh();
+        }
+    });
+}
+
+void OcrView::ApplyLanguage() {
+    m_i18n.Apply(this);
 }
 
 void OcrView::UpdateStatusBadge() {
@@ -616,20 +665,20 @@ void OcrView::UpdateStatusBadge() {
     wxString label;
     switch (info.state) {
     case ServerHealthState::Ready:
-        label = L"●  OCR模型已就绪";
+        label = TR("ocr.status.ready");
         break;
     case ServerHealthState::Loading:
-        label = L"●  正在加载OCR模型...";
+        label = TR("ocr.status.loading");
         break;
     case ServerHealthState::Unconfigured:
-        label = L"●  OCR模型未配置";
+        label = TR("ocr.status.unconfigured");
         break;
     case ServerHealthState::Offline:
-        label = L"●  服务离线";
+        label = TR("status.offline");
         break;
     case ServerHealthState::Error:
     default:
-        label = L"●  服务异常";
+        label = TR("status.error");
         break;
     }
 
@@ -647,9 +696,8 @@ void OcrView::UpdateTheme() {
 }
 
 void OcrView::OpenImageDialog() {
-    wxFileDialog openFileDialog(this, L"选择待解析文档或图片", "", "",
-                                "所有支持文件 (*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PDF 文档 (*.pdf)|*.pdf|图片文件 "
-                                "(*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件 (*.*)|*.*",
+    wxFileDialog openFileDialog(this, TR("ocr.dlg.select_doc"), "", "",
+                                TR("ocr.dlg.file_filter"),
                                 wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
@@ -659,7 +707,7 @@ void OcrView::OpenImageDialog() {
 
 void OcrView::OpenImagePreview() {
     if (m_loadedImage.IsOk()) {
-        ImagePreviewDialog dialog(this, m_loadedImage, L"图片预览 - " + m_imageFileName);
+        ImagePreviewDialog dialog(this, m_loadedImage, TR_FMT("ocr.image_preview_named", m_imageFileName));
         dialog.ShowModal();
     }
 }
@@ -897,7 +945,7 @@ void OcrView::LoadImageFile(const wxString& filePath) {
             }
         }
         if (m_progressPanel) {
-            m_progressPanel->SetIdle(wxString::Format(L"PDF 文档已就绪 (共 %d 页)，支持垂直滑动条或滚轮滑动翻页", m_pdfTotalPages));
+            m_progressPanel->SetIdle(TR_FMT("ocr.progress.pdf_ready", m_pdfTotalPages));
         }
     } else {
         if (m_fastTextModeCheck) {
@@ -908,12 +956,12 @@ void OcrView::LoadImageFile(const wxString& filePath) {
         m_pdfCurrentPage = 0;
         m_loadedImage.LoadFile(filePath);
         if (m_progressPanel) {
-            m_progressPanel->SetIdle(L"图片已就绪，两阶段文档解析将自动定位表格、公式并转为 Markdown");
+            m_progressPanel->SetIdle(TR("ocr.progress.image_ready"));
         }
     }
 
     if (m_recognizeBtn) {
-        m_recognizeBtn->SetLabel(L"开始文档解析");
+        m_recognizeBtn->SetLabel(TR("ocr.btn.start"));
         m_recognizeBtn->SetIcon(SVG::LAYOUT, dip(16, 16), *wxWHITE);
         m_recognizeBtn->Refresh();
     }
@@ -978,14 +1026,8 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
     int completed = resumeInfo.completedPages;
 
     if (resumeInfo.isCompleted || (total > 0 && completed >= total)) {
-        wxString msg = wxString::Format(
-            L"检测到该文档之前已完成全部解析（共 %d 页）。\n\n"
-            L"是否直接载入历史解析结果？\n\n"
-            L"• 点击「是」：载入历史图文排版与 Markdown 结果\n"
-            L"• 点击「否」：重新从头开始全新解析",
-            total
-        );
-        int answer = wxMessageBox(msg, L"发现历史解析结果", wxYES_NO | wxICON_QUESTION, this);
+        wxString msg = TR_FMT("ocr.resume.completed_msg", total);
+        int answer = wxMessageBox(msg, TR("ocr.resume.completed_title"), wxYES_NO | wxICON_QUESTION, this);
         if (answer == wxYES) {
             m_lastOutputDir = wxString::FromUTF8(outDir);
             m_lastMarkdownResult = wxString::FromUTF8(resumeInfo.markdown);
@@ -1003,7 +1045,7 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
                     GetSizer()->Layout();
             }
             if (m_recognizeBtn) {
-                m_recognizeBtn->SetLabel(L"重新开始文档解析");
+                m_recognizeBtn->SetLabel(TR("ocr.btn.restart"));
             }
             m_resumeFromPage = 0;
             m_resumeInitialMarkdown.clear();
@@ -1030,16 +1072,8 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
         int targetPage = resumeInfo.lastProcessedPage; // 1-indexed: 旧一页 (例如第 26 页)
         int fullyDone = resumeInfo.completedPages;     // 1-indexed: 旧一页之前已完全确认的页数 (例如第 25 页)
         int pct = (fullyDone * 100) / (total > 0 ? total : 1);
-        wxString msg = wxString::Format(
-            L"检测到该文档存在未完成的历史解析记录（上次处理至第 %d 页，共 %d 页）：\n\n"
-            L"• 为保证数据完整无遗漏，将从旧一页（第 %d 页）开始重新完整解析\n"
-            L"• 已确认的前 %d 页内容将被完整保留，并与后续解析结果自动合并\n\n"
-            L"是否恢复进度并继续解析？\n\n"
-            L"• 点击「是」：从第 %d 页继续解析并合并 Markdown 与 JSON\n"
-            L"• 点击「否」：放弃历史进度，重新从第 1 页开始全新解析",
-            targetPage, total, targetPage, fullyDone, targetPage
-        );
-        int answer = wxMessageBox(msg, L"恢复解析进度提示", wxYES_NO | wxICON_QUESTION, this);
+        wxString msg = TR_FMT("ocr.resume.partial_msg", targetPage, total, fullyDone);
+        int answer = wxMessageBox(msg, TR("ocr.resume.partial_title"), wxYES_NO | wxICON_QUESTION, this);
         if (answer == wxYES) {
             m_lastOutputDir = wxString::FromUTF8(outDir);
             std::string cleanMd = DocumentPipeline::ExtractMarkdownUpToPage(resumeInfo.markdown, fullyDone);
@@ -1052,7 +1086,7 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
             if (m_progressPanel) {
                 m_progressPanel->SetProgress(
                     fullyDone, total, pct,
-                    wxString::Format(L"已恢复至第 %d / %d 页进度，点击「继续文档解析」将从第 %d 页重新解析并合并", fullyDone, total, targetPage)
+                    TR_FMT("ocr.resume.restored_progress", fullyDone, total, targetPage)
                 );
             }
             if (m_openFolderBtn) {
@@ -1061,7 +1095,7 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
                     GetSizer()->Layout();
             }
             if (m_recognizeBtn) {
-                m_recognizeBtn->SetLabel(wxString::Format(L"继续文档解析 (第 %d-%d 页)", targetPage, total));
+                m_recognizeBtn->SetLabel(TR_FMT("ocr.btn.resume", targetPage, total));
             }
             if (GetSizer()) {
                 GetSizer()->Layout();
@@ -1279,7 +1313,7 @@ void OcrView::OpenOutputDir() {
         }
     }
     if (m_lastOutputDir.IsEmpty() || !wxDirExists(m_lastOutputDir)) {
-        wxMessageBox(L"输出目录尚未生成或不存在！", L"提示", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("ocr.msg.output_dir_missing"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
         return;
     }
     wxLaunchDefaultApplication(m_lastOutputDir);
@@ -1291,12 +1325,12 @@ void OcrView::ExportToHtml() {
         textToExport = m_resultCard->GetTextCtrl()->GetValue();
     }
     if (textToExport.IsEmpty()) {
-        wxMessageBox(L"当前暂无识别或翻译结果可导出！", L"提示", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("ocr.msg.nothing_to_export"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
         return;
     }
 
     // 默认保存文件名
-    wxString defaultFileName = L"文档解析.html";
+    wxString defaultFileName = TR("ocr.export.default_filename");
     if (!m_loadedImagePath.IsEmpty()) {
         wxFileName inputFn(m_loadedImagePath);
         defaultFileName = inputFn.GetName() + L".html";
@@ -1312,10 +1346,10 @@ void OcrView::ExportToHtml() {
 
     wxFileDialog saveFileDialog(
         this,
-        L"导出为单文件 HTML 网页",
+        TR("ocr.export.dialog_title"),
         defaultDir,
         defaultFileName,
-        L"HTML 网页 (*.html;*.htm)|*.html;*.htm",
+        TR("ocr.export.file_filter"),
         wxFD_SAVE | wxFD_OVERWRITE_PROMPT
     );
 
@@ -1347,15 +1381,8 @@ void OcrView::ExportToHtml() {
 
     if (success) {
         int res = wxMessageBox(
-            wxString::Format(
-                L"已成功导出单文件 HTML 网页！\n\n"
-                L"• 保存路径: %s\n"
-                L"• 所有排版、公式、表格及截图已完全内嵌\n"
-                L"• 零网络依赖，任何浏览器双击即开\n\n"
-                L"是否立即在浏览器中打开查看？",
-                savePath
-            ),
-            L"导出成功",
+            TR_FMT("ocr.export.success_msg", savePath),
+            TR("ocr.export.success_title"),
             wxYES_NO | wxICON_INFORMATION,
             this
         );
@@ -1363,7 +1390,7 @@ void OcrView::ExportToHtml() {
             wxLaunchDefaultApplication(savePath);
         }
     } else {
-        wxMessageBox(L"导出 HTML 失败，请检查文件写入权限或磁盘空间。", L"错误", wxOK | wxICON_ERROR, this);
+        wxMessageBox(TR("ocr.export.failed_msg"), TR("common.error"), wxOK | wxICON_ERROR, this);
     }
 }
 
@@ -1415,10 +1442,10 @@ bool OcrView::PasteImageFromClipboard() {
         }
 
         if (m_progressPanel) {
-            m_progressPanel->SetIdle(L"图片已就绪，两阶段文档解析将自动定位表格、公式并转为 Markdown");
+            m_progressPanel->SetIdle(TR("ocr.progress.image_ready"));
         }
         if (m_recognizeBtn) {
-            m_recognizeBtn->SetLabel(L"开始文档解析");
+            m_recognizeBtn->SetLabel(TR("ocr.btn.start"));
         }
 
         UpdateDropzoneUI();
@@ -1434,15 +1461,15 @@ void OcrView::ShowDropzoneContextMenu(const wxPoint& pos) {
 
     wxMenu menu;
 #ifdef __APPLE__
-    menu.Append(1001, L"粘贴图片 (⌘V)");
+    menu.Append(1001, TR("ocr.ctx.paste_mac"));
 #else
-    menu.Append(1001, L"粘贴图片 (Ctrl+V)");
+    menu.Append(1001, TR("ocr.ctx.paste_win"));
 #endif
-    menu.Append(1002, L"选择本地图片...");
+    menu.Append(1002, TR("ocr.ctx.select_local"));
     if (m_loadedImage.IsOk()) {
         menu.AppendSeparator();
-        menu.Append(1003, L"预览图片");
-        menu.Append(1004, L"清除图片");
+        menu.Append(1003, TR("ocr.ctx.preview"));
+        menu.Append(1004, TR("ocr.ctx.clear"));
     }
 
     menu.Bind(wxEVT_MENU, [this](wxCommandEvent& e) {
@@ -1450,12 +1477,11 @@ void OcrView::ShowDropzoneContextMenu(const wxPoint& pos) {
         case 1001:
             if (!PasteImageFromClipboard()) {
 #ifdef __APPLE__
-                wxMessageBox(L"剪贴板中未找到图像数据或图片文件！\n\n提示：您可以使用系统截图快捷键 (Cmd+Shift+Control+4 或第三方截图工具) 截图后直接按 ⌘V 粘贴，也可以在访达 (Finder) "
-                             L"中复制图片文件后按 ⌘V 粘贴。",
-                             L"提示", wxOK | wxICON_INFORMATION, this);
+                wxMessageBox(TR("ocr.msg.clipboard_empty_mac"),
+                             TR("common.tip"), wxOK | wxICON_INFORMATION, this);
 #else
-					wxMessageBox(L"剪贴板中未找到图像数据或图片文件！\n\n提示：您可以使用系统截图快捷键 (如 Win+Shift+S 或 Alt+A) 截图后直接按 Ctrl+V 粘贴，也可以在文件资源管理器中复制图片文件后按 Ctrl+V 粘贴。",
-						L"提示", wxOK | wxICON_INFORMATION, this);
+                wxMessageBox(TR("ocr.msg.clipboard_empty_win"),
+                             TR("common.tip"), wxOK | wxICON_INFORMATION, this);
 #endif
             }
             break;
@@ -1484,7 +1510,7 @@ void OcrView::ShowDropzoneContextMenu(const wxPoint& pos) {
             m_resumeInitialMarkdown.clear();
             m_resumeInitialJson.clear();
             if (m_recognizeBtn) {
-                m_recognizeBtn->SetLabel(L"开始文档解析");
+                m_recognizeBtn->SetLabel(TR("ocr.btn.start"));
             }
             if (m_progressPanel) {
                 m_progressPanel->Reset();
@@ -1557,12 +1583,12 @@ void OcrView::OnRecognizeClicked(wxCommandEvent& WXUNUSED(event)) {
         return;
 
     if (!m_loadedImage.IsOk()) {
-        wxMessageBox(L"请先上传、拖拽或从剪贴板粘贴一张待识别的 PDF 文档或图片！", L"提示", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("ocr.msg.upload_first"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
         return;
     }
 
     if (!m_modelManager) {
-        wxMessageBox(L"服务管理器未初始化！", L"错误", wxOK | wxICON_ERROR, this);
+        wxMessageBox(TR("ocr.msg.manager_uninit"), TR("common.error"), wxOK | wxICON_ERROR, this);
         return;
     }
 
@@ -1583,7 +1609,7 @@ void OcrView::OnRecognizeClicked(wxCommandEvent& WXUNUSED(event)) {
             wxFileName docFn(tempPath);
             m_lastOutputDir = docFn.GetPath() + "/" + docFn.GetName();
         } else {
-            wxMessageBox(L"无法将待识别图像保存至临时文件，请检查系统临时目录读写权限！", L"错误", wxOK | wxICON_ERROR, this);
+            wxMessageBox(TR("ocr.msg.temp_save_failed"), TR("common.error"), wxOK | wxICON_ERROR, this);
             return;
         }
     }
@@ -1624,16 +1650,15 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
 
     if (m_progressPanel) {
         if (m_resumeFromPage > 0) {
-            m_progressPanel->SetStarting(wxString::Format(
-                enableTranslate ? L"正在准备断点续传，将从第 %d 页接续解析与双语对照翻译..." : L"正在准备断点续传，将从第 %d 页接续解析...",
+            m_progressPanel->SetStarting(TR_FMT(
+                enableTranslate ? "ocr.pipeline.resuming_bilingual" : "ocr.pipeline.resuming",
                 m_resumeFromPage + 1));
         } else if (fastTextMode) {
-            m_progressPanel->SetStarting(
-                enableTranslate ? L"正在启动 版面分析 - PDF极速文本提取(公式自动OCR) - 双语对照翻译 流水线..."
-                                : L"正在启动 版面分析 - PDF极速文本提取(公式自动OCR) 文档解析流水线...");
+            m_progressPanel->SetStarting(TR(
+                enableTranslate ? "ocr.pipeline.starting_fast_bilingual" : "ocr.pipeline.starting_fast"));
         } else {
-            m_progressPanel->SetStarting(
-                enableTranslate ? L"正在启动 版面分析 - 视觉OCR - 双语对照翻译 端到端文档解析流水线..." : L"正在启动 版面分析 - 视觉OCR 文档解析流水线...");
+            m_progressPanel->SetStarting(TR(
+                enableTranslate ? "ocr.pipeline.starting_ocr_bilingual" : "ocr.pipeline.starting_ocr"));
         }
     }
 
@@ -1651,7 +1676,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
         if (!pipeline) {
             SetState(OcrTaskState::Idle);
             if (m_progressPanel) {
-                m_progressPanel->SetError(L"文档解析服务未就绪");
+                m_progressPanel->SetError(TR("ocr.err.pipeline_not_ready"));
             }
             return;
         }
@@ -1761,22 +1786,14 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                         GetSizer()->Layout();
                 }
                 if (m_recognizeBtn) {
-                    m_recognizeBtn->SetLabel(L"重新开始文档解析");
+                    m_recognizeBtn->SetLabel(TR("ocr.btn.restart"));
                 }
                 wxMessageBox(
-                    wxString::Format(
-                        L"端到端文档解析%s已顺利完成！\n\n"
-                        L"• 结构化图文排版 Markdown 已生成，支持 [排版] (富文本/公式/表格渲染) 与 [源码] 自由查看\n"
-                        L"• 解析文件已自动落盘并保存至:\n  %s\n\n"
-                        L"  - 完整 Markdown 文档: *.md\n"
-                        L"  - 结构化数据与切片插图: figures/\n\n"
-                        L"• 数学公式与 OTSL 表格已按拓扑阅读顺序严格保真重构%s\n"
-                        L"• 如需单文件离线 HTML 网页，可随时点击卡片右上角工具栏导出",
-                        enableTranslate ? L"与双语对照翻译" : L"",
-                        m_lastOutputDir,
-                        enableTranslate ? L"\n• 译文已保持与原文一致的 Markdown 格式插入对应段落下，便于对比与校对" : L""
-                    ),
-                    L"文档解析完成", wxOK | wxICON_INFORMATION, this
+                    TR_FMT("ocr.msg.complete_body",
+                           enableTranslate ? TR("ocr.msg.complete_bilingual_suffix") : wxString(),
+                           m_lastOutputDir,
+                           enableTranslate ? TR("ocr.msg.complete_bilingual_note") : wxString()),
+                    TR("ocr.msg.complete_title"), wxOK | wxICON_INFORMATION, this
                 );
             } else {
                 // 中断或失败状态完全由独立进度组件展示，彻底避免冲掉 m_resultCard 识别结果
@@ -1822,21 +1839,21 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                     m_resumeInitialMarkdown = fullMd;
                     m_resumeInitialJson = jsonStructured;
                     if (m_recognizeBtn) {
-                        m_recognizeBtn->SetLabel(wxString::Format(L"继续文档解析 (第 %d-%d 页)", targetPage, total));
+                        m_recognizeBtn->SetLabel(TR_FMT("ocr.btn.resume", targetPage, total));
                     }
                     if (GetSizer()) {
                         GetSizer()->Layout();
                     }
                 }
 
-                if (error == "用户已取消解析") {
+                if (error == "用户已取消解析" || error == TR_STD("pipeline.cancelled")) {
                     if (m_progressPanel) {
                         m_progressPanel->SetCancelled(fullyDone > 0 ? fullyDone : (m_pdfCurrentPage + 1), total,
-                                                      L"用户已取消解析，已实时保存已生成的 Markdown 与 JSON 结果");
+                                                      TR("ocr.msg.user_cancelled"));
                     }
                 } else {
                     if (m_progressPanel) {
-                        m_progressPanel->SetError(wxString::FromUTF8("文档解析中断或异常: " + error + " (已实时保存已完成部分)"));
+                        m_progressPanel->SetError(TR_FMT("ocr.err.interrupted", error));
                     }
                 }
             }
@@ -1860,7 +1877,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                 TargetModelType::Translation,
                 BindUi([this, totalPages](const std::string& statusMsg) {
                     if (m_progressPanel) {
-                        m_progressPanel->SetProgress(0, totalPages, 12, L"正在准备翻译大模型 (llama.cpp): " + wxString::FromUTF8(statusMsg));
+                        m_progressPanel->SetProgress(0, totalPages, 12, TR_FMT("ocr.pipeline.prep_trans", statusMsg));
                     }
                 }),
                 BindUi([this, launchPipeline](bool transOk, const ServerStatusInfo& transInfo) {
@@ -1877,7 +1894,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
         TargetModelType::DocLayout,
         BindUi([this, totalPages](const std::string& statusMsg) {
             if (m_progressPanel) {
-                m_progressPanel->SetProgress(0, totalPages, 3, L"正在准备版面分析引擎: " + wxString::FromUTF8(statusMsg));
+                m_progressPanel->SetProgress(0, totalPages, 3, TR_FMT("ocr.pipeline.prep_layout", statusMsg));
             }
         }),
         BindUi([this, totalPages, fastTextMode, ensureTranslationAndLaunch](bool layoutOk, const ServerStatusInfo& layoutInfo) {
@@ -1892,9 +1909,8 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
             m_modelManager->EnsureModelAsync(
                 TargetModelType::Ocr,
                 BindUi([this, layoutOk, totalPages](const std::string& statusMsg) {
-                    wxString prefix = layoutOk ? L"版面分析引擎已就绪，正在准备视觉模型 (llama.cpp): " : L"单阶段模式，正在准备视觉模型 (llama.cpp): ";
                     if (m_progressPanel) {
-                        m_progressPanel->SetProgress(0, totalPages, 8, prefix + wxString::FromUTF8(statusMsg));
+                        m_progressPanel->SetProgress(0, totalPages, 8, TR_FMT(layoutOk ? "ocr.pipeline.prep_ocr_two_stage" : "ocr.pipeline.prep_ocr_single_stage", statusMsg));
                     }
                     UpdateStatusBadge();
                 }),
@@ -1902,7 +1918,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                     if (!ocrOk) {
                         SetState(OcrTaskState::Idle);
                         if (m_progressPanel) {
-                            m_progressPanel->SetError(L"OCR 视觉模型未就绪: " + wxString::FromUTF8(ocrInfo.message) + L" (请前往「系统偏好设置」检查模型配置)");
+                            m_progressPanel->SetError(TR_FMT("ocr.err.model_not_ready", ocrInfo.message));
                         }
                         UpdateStatusBadge();
                         return;
@@ -1925,7 +1941,7 @@ void OcrView::OnStopClicked(wxCommandEvent& WXUNUSED(event)) {
     WinTtsHelper::GetInstance().Stop();
     SetState(OcrTaskState::Idle);
     if (m_progressPanel) {
-        m_progressPanel->SetCancelled(m_pdfCurrentPage + 1, m_pdfTotalPages, L"已停止解析，已保留当前生成的 Markdown 结果");
+        m_progressPanel->SetCancelled(m_pdfCurrentPage + 1, m_pdfTotalPages, TR("ocr.msg.stopped"));
     }
 }
 } // namespace LinguaAlpaca::UI

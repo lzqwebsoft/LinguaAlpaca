@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "SplashScreen.hpp"
+#include "core/I18n.hpp"
 #include "../theme/IconManager.hpp"
 #include "../theme/AppIcons.hpp"
 #include "../theme/PlatformThemeHelper.hpp"
@@ -22,15 +23,15 @@
 namespace LinguaAlpaca::UI {
 
 	SplashScreen::SplashScreen(wxWindow* parent)
-		: wxFrame(parent, wxID_ANY, "", wxDefaultPosition, dip(460, 196),
+		: wxFrame(parent, wxID_ANY, "", wxDefaultPosition, dip(460, 212),
 			wxFRAME_NO_TASKBAR | wxSTAY_ON_TOP | wxBORDER_NONE),
 		m_animTimer(this),
 		m_finishTimer(this),
-		m_statusText(L"正在启动 LinguaAlpaca...") {
+		m_statusText(TR("splash.starting")) {
 
-		SetClientSize(dip(460, 196));
-		SetMinClientSize(dip(460, 196));
-		SetMaxClientSize(dip(460, 196));
+		SetClientSize(dip(460, 212));
+		SetMinClientSize(dip(460, 212));
+		SetMaxClientSize(dip(460, 212));
 
 		InitUI();
 	}
@@ -96,7 +97,7 @@ namespace LinguaAlpaca::UI {
 		m_onComplete = std::move(onComplete);
 		m_targetProgress = 10.0f;
 		m_currentProgress = 0.0f;
-		m_statusText = L"正在初始化运行环境...";
+		m_statusText = TR("splash.init_env");
 
 		RunInitPipeline();
 	}
@@ -109,21 +110,21 @@ namespace LinguaAlpaca::UI {
 				SetProgress(progress, status);
 			});
 
-			updateProgress(15.0f, wxString(L"正在解析核心配置与基础运行环境..."));
+			updateProgress(15.0f, TR("splash.loading_config"));
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-			updateProgress(25.0f, wxString(L"核心配置与日志系统加载完毕"));
+			updateProgress(25.0f, TR("splash.config_loaded"));
 			std::this_thread::sleep_for(std::chrono::milliseconds(80));
 
 			// 阶段 2: 词典引擎与本地词典库解析 (25% -> 55%)
-			updateProgress(35.0f, wxString(L"正在检索并扫描本地 StarDict 词典库..."));
+			updateProgress(35.0f, TR("splash.scanning_dicts"));
 			if (m_modelManager) {
 				auto dictEngine = m_modelManager->GetDictEngine();
 				auto configMgr = m_modelManager->GetConfigManager();
 				if (dictEngine && configMgr) {
 					std::string dictDir = configMgr->GetConfig().dictDirPath;
 					if (!dictDir.empty()) {
-						updateProgress(42.0f, wxString(L"正在解析离线词典索引与词条缓存..."));
+						updateProgress(42.0f, TR("splash.loading_dict_index"));
 						dictEngine->LoadDictionaries(dictDir);
 
 						auto dicts = dictEngine->GetLoadedDictionaries();
@@ -131,24 +132,24 @@ namespace LinguaAlpaca::UI {
 						if (!dicts.empty() && wordCount > 0) {
 							wxString dictName = wxString::FromUTF8(dicts[0].bookName);
 							if (dicts.size() > 1) {
-								dictName += wxString::Format(L" 等 %zu 部", dicts.size());
+								dictName += TR_FMT("splash.dict_more_suffix", dicts.size());
 							}
-							wxString msg = wxString::Format(L"已载入离线词典《%s》(共 %zu 词条)", dictName, wordCount);
+							wxString msg = TR_FMT("splash.dict_loaded", dictName, wordCount);
 							updateProgress(55.0f, msg);
 						}
 						else {
-							updateProgress(55.0f, wxString(L"词典模块就绪 (可稍后在设置中导入词典)"));
+							updateProgress(55.0f, TR("splash.dict_ready_empty"));
 						}
 					}
 					else {
-						updateProgress(55.0f, wxString(L"词典模块就绪 (未配置词典目录)"));
+						updateProgress(55.0f, TR("splash.dict_ready_unconfigured"));
 					}
 				}
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(120));
 
 			// 阶段 3: 本地翻译大模型预热与健康状态校验 (55% -> 90%)
-			updateProgress(60.0f, wxString(L"正在检查本地翻译模型引擎配置..."));
+			updateProgress(60.0f, TR("splash.checking_trans_model"));
 
 			if (m_modelManager) {
 				auto configMgr = m_modelManager->GetConfigManager();
@@ -157,7 +158,7 @@ namespace LinguaAlpaca::UI {
 				if (!modelPath.empty() && wxFileExists(wxString::FromUTF8(modelPath))) {
 					wxFileName fn(wxString::FromUTF8(modelPath));
 					wxString modelName = fn.GetFullName();
-					updateProgress(68.0f, wxString::Format(L"正在拉起翻译模型: %s", modelName));
+					updateProgress(68.0f, TR_FMT("splash.starting_trans_model", modelName));
 
 					std::mutex cvMtx;
 					std::condition_variable cv;
@@ -169,7 +170,7 @@ namespace LinguaAlpaca::UI {
 					m_modelManager->EnsureModelAsync(
 						TargetModelType::Translation,
 						[updateProgress](const std::string& statusMsg) {
-							updateProgress(80.0f, wxString::Format(L"翻译引擎: %s", wxString::FromUTF8(statusMsg)));
+							updateProgress(80.0f, TR_FMT("splash.trans_engine_status", statusMsg));
 						},
 						[&cvMtx, &cv, &done, &loadSuccess, &resultMsg](bool success, const ServerStatusInfo& info) {
 							std::lock_guard<std::mutex> lock(cvMtx);
@@ -185,25 +186,25 @@ namespace LinguaAlpaca::UI {
 					cv.wait(lock, [&done]() { return done; });
 
 					if (loadSuccess) {
-						updateProgress(90.0f, wxString(L"翻译大模型服务已正常运行并就绪"));
+						updateProgress(90.0f, TR("splash.trans_ready"));
 					}
 					else {
-						updateProgress(90.0f, wxString::Format(L"翻译模型加载异常: %s", wxString::FromUTF8(resultMsg)));
+						updateProgress(90.0f, TR_FMT("splash.trans_error", resultMsg));
 					}
 				}
 				else {
-					updateProgress(90.0f, wxString(L"翻译模型未配置 (可在主界面设置中选择)"));
+					updateProgress(90.0f, TR("splash.trans_unconfigured"));
 				}
 			}
 
 			std::this_thread::sleep_for(std::chrono::milliseconds(120));
 
 			// 阶段 4: 初始化全局划词服务与悬浮组件 (90% -> 100%)
-			updateProgress(95.0f, wxString(L"正在初始化全局划词监听与悬浮气泡..."));
+			updateProgress(95.0f, TR("splash.init_selection"));
 			std::this_thread::sleep_for(std::chrono::milliseconds(80));
 
 			auto finishProgress = BindUi([this]() {
-				SetProgress(100.0f, wxString(L"全部模块初始化就绪，正在开启应用..."));
+				SetProgress(100.0f, TR("splash.all_ready"));
 				m_pipelineFinished = true;
 				});
 
@@ -228,7 +229,7 @@ namespace LinguaAlpaca::UI {
 		if (m_pipelineFinished && m_currentProgress >= 99.5f && !m_callbackTriggered) {
 			m_callbackTriggered = true;
 			m_currentProgress = 100.0f;
-			m_statusText = L"初始化完成，正在进入应用...";
+			m_statusText = TR("splash.entering_app");
 			Refresh();
 			m_animTimer.Stop();
 
@@ -364,22 +365,78 @@ namespace LinguaAlpaca::UI {
 			gc->DrawRoundedRectangle(marginX, barY, fillW, barH, 2.5_dip);
 		}
 
-		// 5. 第四行：提炼合一的 Slogan 口号（居中排版）
+		// 5. 第四行：提炼合一的 Slogan 口号（支持按词/按字符自动换行，每行独立居中完整展示）
 		wxFont sloganFont = ThemeFont::GetFont(FontRole::Caption);
 		gc->SetFont(sloganFont, palette.textSecondary);
 
-		wxString sloganText = L"凭本地之智，见世界之全 —— 端侧多模态全能离线翻译助手";
-		double sw = 0, sh = 0;
-		gc->GetTextExtent(sloganText, &sw, &sh);
-		double sloganX = (size.x - sw) / 2.0;
-		double sloganY = barY + barH + 13_dip;
-		gc->DrawText(sloganText, sloganX, sloganY);
+		wxString sloganText = TR("splash.slogan");
+		double maxSloganW = size.x - 48_dip;
+		double singleW = 0, singleH = 0;
+		gc->GetTextExtent(sloganText, &singleW, &singleH);
+
+		std::vector<wxString> sloganLines;
+		if (singleW <= maxSloganW || maxSloganW <= 20_dip) {
+			sloganLines.push_back(sloganText);
+		} else {
+			// 优先按空格分词换行（英文等拉丁语系不断词）；单个超长词或无空格文本按字符切分
+			wxString curLine;
+			size_t i = 0;
+			const size_t n = sloganText.Length();
+			while (i < n) {
+				// 跳过行首空白
+				if (curLine.IsEmpty() && sloganText[i] == L' ') {
+					++i;
+					continue;
+				}
+				// 提取下一个 token（连续非空格片段，或单个 CJK 字符）
+				size_t start = i;
+				bool isSpace = (sloganText[i] == L' ');
+				if (isSpace) {
+					++i;
+				} else if (sloganText[i] > 0x2E80) {
+					++i;
+				} else {
+					while (i < n && sloganText[i] != L' ' && sloganText[i] <= 0x2E80) {
+						++i;
+					}
+				}
+				wxString token = sloganText.Mid(start, i - start);
+				wxString candidate = curLine + token;
+				double cw = 0, ch = 0;
+				gc->GetTextExtent(candidate, &cw, &ch);
+				if (cw <= maxSloganW || curLine.IsEmpty()) {
+					curLine = candidate;
+				} else {
+					curLine.Trim(true);
+					if (!curLine.IsEmpty()) {
+						sloganLines.push_back(curLine);
+					}
+					curLine = token;
+					curLine.Trim(false);
+				}
+			}
+			curLine.Trim(true);
+			if (!curLine.IsEmpty()) {
+				sloganLines.push_back(curLine);
+			}
+		}
+
+		double lineSpacing = 3_dip;
+		double sloganY = barY + barH + (sloganLines.size() > 1 ? 10_dip : 14_dip);
+		double curY = sloganY;
+		for (const auto& line : sloganLines) {
+			double lw = 0, lh = 0;
+			gc->GetTextExtent(line, &lw, &lh);
+			gc->DrawText(line, (size.x - lw) / 2.0, curY);
+			curY += (lh > 0 ? lh : singleH) + lineSpacing;
+		}
+		double sloganBottomY = curY - lineSpacing;
 
 		// 6. 第五行：三个功能微徽章 (视觉对比度更舒适，圆角更圆润)
 		const std::vector<wxString> badges = {
-			L"llama.cpp 引擎",
-			L"StarDict 词典",
-			L"多模态 OCR"
+			TR("splash.badge.llama"),
+			TR("splash.badge.dict"),
+			TR("splash.badge.ocr")
 		};
 
 		wxFont badgeFont = ThemeFont::GetFont(FontRole::Caption);
@@ -401,7 +458,7 @@ namespace LinguaAlpaca::UI {
 		totalBadgesW += (badges.size() - 1) * badgeGap;
 
 		double curBadgeX = (size.x - totalBadgesW) / 2.0;
-		double curBadgeY = sloganY + sh + 9_dip;
+		double curBadgeY = sloganBottomY + 10_dip;
 
 		for (size_t i = 0; i < badges.size(); ++i) {
 			double bw = badgeWidths[i];

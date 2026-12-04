@@ -18,6 +18,7 @@ struct AppConfig {
     std::string layoutModelPath{ModelPresets::DocLayout::kDefaultModelPath};
     std::string layoutModelName{ModelPresets::DocLayout::kDefaultModelName};
     std::string themeMode{"Light"}; // "Light" or "Dark"
+    std::string uiLanguage{"auto"}; // "auto", "zh_CN", "en_US", ...
     bool autoRead{false};
     bool selectionAutoTranslate{true};
     std::string sourceLang{"auto"};
@@ -79,6 +80,8 @@ public:
     void SaveLayoutConfig(const std::string& layoutModelPath, int executionProvider = 0, int threads = 0);
     void SaveThemeMode(const std::string& themeMode);
     void SaveThemeModeAsync(const std::string& themeMode);
+    void SaveUiLanguage(const std::string& uiLanguage);
+    void SaveUiLanguageAsync(const std::string& uiLanguage);
     void SaveSelectionConfig(bool enabled, int mode, int modifierKey, bool preserveClip);
     void SaveBubbleFontSize(int fontSize);
     void SaveLogConfig(bool saveLogToFile);

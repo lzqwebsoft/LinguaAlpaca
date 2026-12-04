@@ -1,4 +1,5 @@
 #include "SuggestListBox.hpp"
+#include "core/I18n.hpp"
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
 #include <algorithm>
@@ -149,7 +150,7 @@ void SuggestListBox::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     if (m_items.empty()) {
         wxFont hintFont = ThemeFont::GetFont(FontRole::Body, false);
         gc->SetFont(hintFont, palette.textSecondary);
-        wxString hint = L"输入单词开始联想...";
+        wxString hint = TR("dict.suggest_empty_hint");
         double tw = 0, th = 0;
         gc->GetTextExtent(hint, &tw, &th);
         gc->DrawText(hint, (size.x - tw) / 2.0, (size.y - th) / 2.0);

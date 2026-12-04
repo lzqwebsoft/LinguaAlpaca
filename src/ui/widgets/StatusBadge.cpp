@@ -1,4 +1,5 @@
 #include "StatusBadge.hpp"
+#include "core/I18n.hpp"
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
 #include <memory>
@@ -53,7 +54,7 @@ void StatusBadge::SetStatus(ServerHealthState state, const wxString& customLabel
 
     switch (state) {
     case ServerHealthState::Ready:
-        if (label.IsEmpty()) label = L"●  已就绪";
+        if (label.IsEmpty()) label = TR("status.ready");
         if (isDark) {
             fg = wxColour(74, 222, 128);      // 亮绿
             bg = wxColour(20, 83, 45, 180);   // 暗绿
@@ -66,7 +67,7 @@ void StatusBadge::SetStatus(ServerHealthState state, const wxString& customLabel
         break;
 
     case ServerHealthState::Loading:
-        if (label.IsEmpty()) label = L"●  正在加载模型...";
+        if (label.IsEmpty()) label = TR("status.loading_model");
         if (isDark) {
             fg = wxColour(250, 204, 21);      // 亮琥珀
             bg = wxColour(113, 63, 18, 180);
@@ -79,7 +80,7 @@ void StatusBadge::SetStatus(ServerHealthState state, const wxString& customLabel
         break;
 
     case ServerHealthState::Unconfigured:
-        if (label.IsEmpty()) label = L"●  模型未配置";
+        if (label.IsEmpty()) label = TR("status.model_unconfigured");
         if (isDark) {
             fg = wxColour(248, 113, 113);     // 亮红
             bg = wxColour(127, 29, 29, 180);
@@ -92,7 +93,7 @@ void StatusBadge::SetStatus(ServerHealthState state, const wxString& customLabel
         break;
 
     case ServerHealthState::Offline:
-        if (label.IsEmpty()) label = L"●  服务离线";
+        if (label.IsEmpty()) label = TR("status.offline");
         if (isDark) {
             fg = wxColour(148, 163, 184);     // 浅石板灰
             bg = wxColour(51, 65, 85, 180);
@@ -106,7 +107,7 @@ void StatusBadge::SetStatus(ServerHealthState state, const wxString& customLabel
 
     case ServerHealthState::Error:
     default:
-        if (label.IsEmpty()) label = L"●  服务异常";
+        if (label.IsEmpty()) label = TR("status.error");
         if (isDark) {
             fg = wxColour(248, 113, 113);
             bg = wxColour(127, 29, 29, 180);

@@ -42,6 +42,15 @@ void SegmentedBar::SetActiveIndex(int index, bool triggerCallback) {
     }
 }
 
+void SegmentedBar::SetItemLabels(const std::vector<wxString>& labels) {
+    size_t count = std::min(labels.size(), m_items.size());
+    for (size_t i = 0; i < count; ++i) {
+        m_items[i].label = labels[i];
+    }
+    InvalidateBestSize();
+    Refresh();
+}
+
 void SegmentedBar::UpdateTheme() {
     Refresh();
 }

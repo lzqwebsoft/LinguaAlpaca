@@ -1,0 +1,719 @@
+{
+  "_meta": {
+    "code": "en_US",
+    "name": "English",
+    "fallback": "zh_CN"
+  },
+  "about": {
+    "app_name": "LinguaAlpaca",
+    "check_failed": "Update check failed",
+    "check_update_btn": "Check Updates",
+    "checking_btn": "Checking...",
+    "checking_update": "Checking for updates...",
+    "core_features": "Core Features",
+    "default_release_notes": "Click the button on the right to open GitHub Releases and get the latest installer.",
+    "download_update_btn": "Download Update",
+    "feature": {
+      "1": "• 100% local on-device offline inference: zero cloud uploads, complete privacy.",
+      "2": "• Dual native llama-server concurrency: independent scheduling for LLM translation and Vision OCR.",
+      "3": "• Deep integration with cutting-edge models: {0} multilingual translation & {1} vision OCR.",
+      "4": "• Instant StarDict offline dictionary lookup & global selection floating translation bubble.",
+      "5": "• Modern HiDPI fluid UI with Light / Dark / System themes and multi-language support."
+    },
+    "new_version_banner": "🎉 New version v{0} is ready to download!",
+    "new_version_found": "New Version Available!",
+    "new_version_status": "✨ New version available: v{0}",
+    "open_source": "Open Source Project",
+    "recheck_btn": "Recheck",
+    "slogan": "Offline On-Device Multimodal Translation Assistant",
+    "title": "About LinguaAlpaca",
+    "up_to_date": "✓ You are up to date",
+    "visit_github": "Visit GitHub Repository"
+  },
+  "app": {
+    "short_name": "LinguaAlpaca",
+    "title": "LinguaAlpaca"
+  },
+  "bubble": {
+    "collapse_source": "Hide Source",
+    "err": {
+      "model_not_ready": "Model not ready: {0}\nClick the Retranslate button at the top-right to retry.",
+      "start_failed": "Failed to start model: {0}\nCheck model path or click retry.",
+      "translate_failed": "Translation failed: {0}\n\nClick the Retranslate button at the top-right to retry."
+    },
+    "retrying_msg": "Reconnecting model and translating...",
+    "show_source": "Show Source",
+    "source_hint": "Enter or edit text (Ctrl+Enter to translate)...",
+    "source_retranslate_hint": "(Ctrl+Enter to retranslate)",
+    "starting_engine": "Starting translation engine...",
+    "status": {
+      "copied_sel": "Selection copied!",
+      "copied_target": "Translation copied to clipboard!",
+      "done": "Done ({0})",
+      "failed": "Failed (Retry)",
+      "model_not_ready": "Model Not Ready (Retry)",
+      "retrying": "Retrying..."
+    },
+    "tooltip": {
+      "collapse_source": "Collapse source text",
+      "expand_source": "Expand source text",
+      "font_dec": "Decrease Font Size (A-)",
+      "font_inc": "Increase Font Size (A+)",
+      "pin": "Pin Window",
+      "retry": "Retranslate",
+      "toggle_source": "Click to expand/collapse source text",
+      "unpin": "Pinned (click again to unpin)"
+    },
+    "translating": "Translating..."
+  },
+  "card": {
+    "char_count": "{0} chars",
+    "tab": {
+      "rendered": "Preview",
+      "source": "Source"
+    }
+  },
+  "common": {
+    "browse": "Browse",
+    "cancelled": "Cancelled",
+    "clear": "Clear",
+    "copy_success": "Copied",
+    "error": "Error",
+    "error_short": "Error",
+    "ready": "Ready",
+    "retry": "Retry",
+    "tip": "Notice"
+  },
+  "core": {
+    "model": {
+      "layout_failed": "Failed to load PP-DocLayout model: {0}",
+      "layout_loaded": "PP-DocLayout ONNX model ready",
+      "layout_loading": "Loading PP-DocLayout layout analysis model...",
+      "layout_missing": "PP-DocLayout model is not configured or file not found",
+      "layout_not_ready": "Layout analysis model is not ready",
+      "layout_ready": "PP-DocLayout ONNX model ready",
+      "layout_unconfigured": "Layout model not configured (heuristic fallback active)",
+      "ocr_client_not_ready": "OCR client is not ready",
+      "ocr_loading": "Starting and loading OCR vision model...",
+      "ocr_missing": "OCR main model or mmproj file is not configured or missing",
+      "ocr_ready": "OCR vision model is ready",
+      "ocr_starting": "Starting and loading OCR vision engine...",
+      "ocr_timeout": "OCR vision model load timed out or failed to start",
+      "ocr_unconfigured": "OCR vision model or mmproj not configured",
+      "trans_client_not_ready": "Translation client is not ready",
+      "trans_loading": "Starting and loading translation model...",
+      "trans_missing": "Translation model is not configured or file not found",
+      "trans_ready": "Translation model is ready",
+      "trans_starting": "Starting and loading translation model...",
+      "trans_timeout": "Translation model load timed out or failed to start",
+      "trans_unconfigured": "Translation model not configured",
+      "unspecified": "Unspecified model type"
+    },
+    "server": {
+      "http_error": "Server returned HTTP status: {0}",
+      "launch_failed": "Failed to start llama-server process",
+      "launching": "Launching llama-server engine process...",
+      "load_timeout": "Model load timed out or failed to start",
+      "loading_port": "Loading model weights and allocating compute resources (port {0})...",
+      "loading_weights": "Loading model weights...",
+      "model_ready": "Model is ready and running",
+      "not_started": "Service not started",
+      "probing": "Probing connection: {0}",
+      "ready": "Service ready",
+      "ready_port": "Service ready (port: {0})",
+      "starting": "Starting service...",
+      "waiting": "Waiting for service response..."
+    }
+  },
+  "dict": {
+    "all_dicts": "All Loaded Dictionaries",
+    "badge": {
+      "loaded": "{0} dicts ({1} entries)",
+      "none": "No Dictionaries"
+    },
+    "copy_def_btn": "Copy Definition",
+    "empty_desc": "No StarDict dictionaries (.ifo / .idx / .dict or .dict.dz) were detected in the configured directory.\nClick below to open Settings -> Local Dictionary and select a folder.",
+    "empty_title": "No Local StarDict Dictionaries Found",
+    "go_settings_btn": "Open Dictionary Settings",
+    "headword_placeholder": "Enter a word to look up",
+    "idle_hint": "Type a word in the search bar above for instant suggestions.\nClick any suggestion on the left to view its definition.",
+    "not_found": "No definition found in the loaded dictionaries.\n\nTips:\n1. Check your spelling.\n2. Add more StarDict dictionary files in Settings -> Local Dictionary.",
+    "search_btn": "Search",
+    "search_placeholder": "Enter a word or phrase and press Enter...",
+    "speak_btn": "Speak",
+    "suggest_empty_hint": "Type a word for suggestions...",
+    "suggest_title": "Suggestions",
+    "title": "Dictionary",
+    "welcome_desc": "Type a word above to look up definitions and phonetics from local StarDict dictionaries.\nIf no dictionaries are loaded, go to Settings -> Local Dictionary to select your folder.",
+    "welcome_title": "Welcome to Local StarDict Dictionary",
+    "word_count_suffix": " ({0} entries)"
+  },
+  "image_preview": {
+    "close_tip": "Close Window (Esc)",
+    "minimize_tip": "Minimize",
+    "reset_btn": "1:1 Reset",
+    "reset_tip": "Reset zoom to 100% and center",
+    "title": "Image Preview (Scroll to Zoom / Drag to Pan)"
+  },
+  "lang": {
+    "af": "Afrikaans",
+    "am": "Amharic",
+    "ar": "Arabic",
+    "as": "Assamese",
+    "auto": "Auto Detect",
+    "az": "Azerbaijani",
+    "ba": "Bashkir",
+    "be": "Belarusian",
+    "bg": "Bulgarian",
+    "bn": "Bengali",
+    "bo": "Tibetan",
+    "ca": "Catalan",
+    "ceb": "Cebuano",
+    "ckb": "Central Kurdish",
+    "cs": "Czech",
+    "cy": "Welsh",
+    "da": "Danish",
+    "de": "German",
+    "el": "Greek",
+    "en": "English",
+    "eo": "Esperanto",
+    "es": "Spanish",
+    "et": "Estonian",
+    "eu": "Basque",
+    "fa": "Persian",
+    "fi": "Finnish",
+    "fr": "French",
+    "ga": "Irish",
+    "gd": "Scottish Gaelic",
+    "gl": "Galician",
+    "gu": "Gujarati",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "hr": "Croatian",
+    "ht": "Haitian Creole",
+    "hu": "Hungarian",
+    "hy": "Armenian",
+    "id": "Indonesian",
+    "is": "Icelandic",
+    "it": "Italian",
+    "ja": "Japanese",
+    "jv": "Javanese",
+    "ka": "Georgian",
+    "kk": "Kazakh",
+    "kk-Cyrl": "Kazakh (Cyrillic)",
+    "km": "Khmer",
+    "kn": "Kannada",
+    "ko": "Korean",
+    "ku": "Kurdish",
+    "ky": "Kyrgyz",
+    "lb": "Luxembourgish",
+    "lo": "Lao",
+    "lt": "Lithuanian",
+    "lv": "Latvian",
+    "mg": "Malagasy",
+    "mk": "Macedonian",
+    "ml": "Malayalam",
+    "mn": "Mongolian",
+    "mn-Cyrl": "Mongolian (Cyrillic)",
+    "mr": "Marathi",
+    "ms": "Malay",
+    "mt": "Maltese",
+    "my": "Burmese",
+    "nb": "Norwegian",
+    "ne": "Nepali",
+    "nl": "Dutch",
+    "nn": "Norwegian Nynorsk",
+    "or": "Odia",
+    "pa": "Punjabi",
+    "pl": "Polish",
+    "ps": "Pashto",
+    "pt": "Portuguese",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sa": "Sanskrit",
+    "sd": "Sindhi",
+    "si": "Sinhala",
+    "sk": "Slovak",
+    "sl": "Slovenian",
+    "so": "Somali",
+    "sq": "Albanian",
+    "sr": "Serbian",
+    "su": "Sundanese",
+    "sv": "Swedish",
+    "sw": "Swahili",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "tg": "Tajik",
+    "th": "Thai",
+    "tk": "Turkmen",
+    "tl": "Filipino",
+    "tr": "Turkish",
+    "tt": "Tatar",
+    "ug": "Uyghur",
+    "uk": "Ukrainian",
+    "ur": "Urdu",
+    "uz": "Uzbek",
+    "vi": "Vietnamese",
+    "war": "Waray",
+    "yi": "Yiddish",
+    "yue": "Cantonese",
+    "zh": "Chinese (Simplified)",
+    "zh-Hant": "Chinese (Traditional)"
+  },
+  "langbar": {
+    "source": "Source",
+    "swap_tip": "Swap source and target languages",
+    "target": "Target"
+  },
+  "log": {
+    "auto_scroll": "Auto-scroll",
+    "copy_all": "Copy All",
+    "filter": {
+      "all": "All Levels",
+      "label": "Filter"
+    },
+    "open_dir": "Open Log Folder",
+    "title": "Runtime & Diagnostic Logs"
+  },
+  "main": {
+    "tooltip": {
+      "close": "Close",
+      "maximize": "Maximize / Restore",
+      "minimize": "Minimize to System Tray",
+      "restore": "Restore",
+      "theme": "Toggle Light / Dark Theme"
+    }
+  },
+  "markdown": {
+    "source_hint": "Markdown source and structured text will appear here..."
+  },
+  "menu": {
+    "clear": "Clear",
+    "copy": "Copy\tCtrl+C",
+    "cut": "Cut\tCtrl+X",
+    "paste": "Paste\tCtrl+V",
+    "select_all": "Select All\tCtrl+A"
+  },
+  "nav": {
+    "dict": "Dict",
+    "log": "Logs",
+    "ocr": "OCR",
+    "settings": "Settings",
+    "text": "Text"
+  },
+  "ocr": {
+    "btn": {
+      "open_output_dir": "Open Output Folder",
+      "preview": "Preview",
+      "replace_doc": "Replace File",
+      "restart": "Restart Parsing",
+      "resume": "Resume Parsing (Pages {0}-{1})",
+      "start": "Start Parsing",
+      "stop": "Stop"
+    },
+    "ctx": {
+      "clear": "Clear Image",
+      "paste_mac": "Paste Image (⌘V)",
+      "paste_win": "Paste Image (Ctrl+V)",
+      "preview": "Preview Image",
+      "select_local": "Select Local File..."
+    },
+    "dlg": {
+      "file_filter": "All Supported Files (*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp|PDF Documents (*.pdf)|*.pdf|Image Files (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All Files (*.*)|*.*",
+      "select_doc": "Select Document or Image"
+    },
+    "drop": {
+      "primary": "Click to Upload, or Drag / Paste Document or Image",
+      "secondary_mac": "Supports multi-page PDF and common image formats (⌘V to paste)",
+      "secondary_win": "Supports multi-page PDF and common image formats (Ctrl+V to paste)"
+    },
+    "err": {
+      "interrupted": "Document parsing interrupted or failed: {0} (completed pages were saved)",
+      "model_not_ready": "OCR vision model not ready: {0} (please check model settings in Preferences)",
+      "pipeline_not_ready": "Document parsing service is not ready"
+    },
+    "export": {
+      "default_filename": "document_ocr.html",
+      "dialog_title": "Export as Standalone HTML",
+      "failed_msg": "Failed to export HTML. Please check write permissions and disk space.",
+      "file_filter": "HTML Web Page (*.html;*.htm)|*.html;*.htm",
+      "success_msg": "Standalone HTML exported successfully!\n\n• Saved to: {0}\n• All formatting, formulas, tables, and figures are embedded\n• Works offline in any browser\n\nOpen it in your browser now?",
+      "success_title": "Export Succeeded"
+    },
+    "figure_preview": "Figure Preview",
+    "figure_preview_named": "Figure Preview - {0}",
+    "image_preview_named": "Image Preview - {0}",
+    "msg": {
+      "clipboard_empty_mac": "No image data or image file found in clipboard!\n\nTip: Capture a screenshot (Cmd+Shift+Control+4) or copy an image file in Finder, then press ⌘V to paste.",
+      "clipboard_empty_win": "No image data or image file found in clipboard!\n\nTip: Capture a screenshot (Win+Shift+S) or copy an image file in Explorer, then press Ctrl+V to paste.",
+      "complete_bilingual_note": "\n• Translations have been inserted below each paragraph in matching Markdown format",
+      "complete_bilingual_suffix": " and bilingual translation",
+      "complete_body": "End-to-end document parsing{0} completed successfully!\n\n• Structured Markdown generated — switch freely between [Preview] and [Source]\n• Output files saved to:\n  {1}\n\n  - Full Markdown document: *.md\n  - Structured data & figures: figures/\n\n• Formulas and tables reconstructed in topological reading order{2}\n• Export to a standalone offline HTML page anytime via the top-right toolbar",
+      "complete_title": "Document Parsing Complete",
+      "copied": "Markdown result copied to clipboard!",
+      "manager_uninit": "Service manager is not initialized!",
+      "nothing_to_export": "There is no recognized or translated result to export.",
+      "output_dir_missing": "Output directory does not exist yet.",
+      "stopped": "Parsing stopped. Current Markdown results have been preserved.",
+      "temp_save_failed": "Failed to save image to temporary file. Please check temp directory permissions.",
+      "upload_first": "Please upload, drag, or paste a PDF document or image first!",
+      "user_cancelled": "Cancelled by user. Generated Markdown and JSON results have been saved."
+    },
+    "opt": {
+      "bilingual": "Bilingual Translation ({0})",
+      "bilingual_tip": "Automatically translate paragraphs and display bilingual Markdown below each source block",
+      "fast_text": "Fast Text Mode",
+      "fast_text_tip": "Extract embedded text directly from text-based PDFs (skipping slow visual OCR); formulas, tables, and scanned pages still use OCR"
+    },
+    "pdf": {
+      "page_indicator": "Page {0} / {1}",
+      "page_tooltip": "Page {0}"
+    },
+    "pipeline": {
+      "prep_layout": "Preparing layout analysis engine: {0}",
+      "prep_ocr_single_stage": "Single-stage mode. Preparing vision OCR model (llama.cpp): {0}",
+      "prep_ocr_two_stage": "Layout engine ready. Preparing vision OCR model (llama.cpp): {0}",
+      "prep_trans": "Preparing translation model (llama.cpp): {0}",
+      "resuming": "Preparing to resume parsing from page {0}...",
+      "resuming_bilingual": "Preparing to resume parsing and bilingual translation from page {0}...",
+      "starting_fast": "Starting Layout Analysis -> Fast PDF Text Extraction (Auto OCR for Formulas) pipeline...",
+      "starting_fast_bilingual": "Starting Layout Analysis -> Fast PDF Text Extraction (Auto OCR for Formulas) -> Bilingual Translation pipeline...",
+      "starting_ocr": "Starting Layout Analysis -> Vision OCR pipeline...",
+      "starting_ocr_bilingual": "Starting Layout Analysis -> Vision OCR -> Bilingual Translation pipeline..."
+    },
+    "progress": {
+      "image_ready": "Image ready. Two-stage parsing will detect tables, formulas, and convert to Markdown.",
+      "pdf_ready": "PDF ready ({0} pages). Use the vertical slider or mouse wheel to flip pages."
+    },
+    "progress_panel": {
+      "cancelled_desc": "Interrupted by user. All generated Markdown results are preserved on the right.",
+      "cancelled_multi": "⏹ Parsing Stopped (First {0} pages preserved)",
+      "cancelled_single": "⏹ Parsing Stopped (Current results preserved)",
+      "completed_desc": "Tables, formulas, figures, and paragraphs reconstructed in reading order",
+      "completed_multi": "✓ Parsing Complete ({0} pages reconstructed as Markdown)",
+      "completed_single": "✓ Parsing Complete (Structured Markdown Generated)",
+      "error_title": "✕ Parsing Notice / Error",
+      "idle_desc": "PP-DocLayout Analysis (Multi-column / Tables / Formulas) ➔ PaddleOCR-VL Vision Recognition",
+      "idle_title": "Two-Stage Document OCR Pipeline Ready",
+      "running_multi": "Parsing Document (Page {0} / {1})",
+      "running_single": "Parsing Image Document",
+      "saved_to": "Results saved to: {0}",
+      "starting_title": "Preparing Parsing Pipeline"
+    },
+    "result_card": "OCR & Markdown",
+    "result_hint": "Upload a PDF or image to view recognized text and structured Markdown here...",
+    "resume": {
+      "completed_msg": "A completed parse result ({0} pages) was found for this document.\n\nLoad the previous result directly?\n\n• Yes: Load existing layout and Markdown result\n• No: Start a fresh parse from page 1",
+      "completed_title": "Previous Result Found",
+      "partial_msg": "An unfinished parse record was found (stopped at page {0} of {1}):\n\n• To ensure completeness, parsing will resume from page {0}\n• The first {2} completed pages will be preserved and merged automatically\n\nResume from previous progress?\n\n• Yes: Resume from page {0} and merge Markdown & JSON\n• No: Discard previous progress and start from page 1",
+      "partial_title": "Resume Previous Progress",
+      "restored_progress": "Restored progress ({0} / {1} pages). Click Resume Parsing to continue from page {2}."
+    },
+    "status": {
+      "loading": "●  Loading OCR Model...",
+      "ready": "●  OCR Model Ready",
+      "unconfigured": "●  OCR Model Not Configured"
+    },
+    "title": "Document & Image OCR",
+    "tool": {
+      "clear": "Clear content",
+      "copy": "Copy Markdown / Text",
+      "export_html": "Export as Standalone HTML",
+      "open_output": "Open output folder",
+      "speak": "Read aloud"
+    }
+  },
+  "pipeline": {
+    "cancelled": "Parsing cancelled by user"
+  },
+  "settings": {
+    "api": {
+      "copy_btn": "Copy API URL",
+      "loading_ocr": "● Starting or loading OCR model...",
+      "loading_trans": "● Starting or loading weights...",
+      "model_unconfigured": "● Model not configured",
+      "offline": "● Status: Offline (Not Started)",
+      "offline_hint": "● Offline (starts automatically on use or via Start)",
+      "running_port": "● Running (Port: {0})",
+      "unconfigured_ocr": "● OCR main model or mmproj not configured",
+      "unconfigured_trans": "● Model path not configured",
+      "url_active": "OpenAI-Compatible API: http://127.0.0.1:{0}/v1/chat/completions",
+      "url_pending": "OpenAI-Compatible API: Assigned on startup",
+      "url_unconfigured": "OpenAI-Compatible API: Configure & start first"
+    },
+    "compute_accel": "Acceleration",
+    "context": "Context",
+    "dict": {
+      "badge_none": "● No Dictionaries",
+      "badge_ready": "● Ready: {0} dicts ({1} entries)",
+      "dir_label": "Dict Folder",
+      "dir_placeholder": "Select folder containing StarDict dictionaries (.ifo / .idx / .dict)",
+      "download_label": "Free Dictionaries: ",
+      "download_link": "Free StarDict Offline Dictionaries (stardict.uber.space)",
+      "empty_desc": "Place StarDict dictionary folders (.ifo / .idx / .dict) into the directory above and click Rescan Dictionaries.",
+      "empty_title": "No Dictionaries Loaded",
+      "format_dz_full": "DictZip Compressed (.dz)",
+      "format_plain": "Plain",
+      "format_plain_full": "Uncompressed Plain (.dict)",
+      "loaded_title": "Loaded Dictionaries:",
+      "rescan_btn": "Rescan Dictionaries",
+      "save_btn": "Save Dict Settings",
+      "title": "Local StarDict Dictionaries",
+      "tooltip": "[{0}]\n• Entries: {1}\n• Format: {2}\n{3}• Info File: {4}",
+      "tooltip_version": "• Version: v{0}\n",
+      "unnamed": "Unnamed Dictionary",
+      "word_count_pill": "{0} words"
+    },
+    "dlg": {
+      "browse_dict_dir": "Select StarDict Dictionary Folder",
+      "browse_layout": "Select PP-DocLayout ONNX Model File",
+      "browse_mmproj": "Select mmproj Vision Projector File",
+      "browse_ocr": "Select OCR Main Model File",
+      "browse_trans": "Select GGUF Translation Model"
+    },
+    "gpu": {
+      "accel": "GPU Acceleration (-ngl 99)",
+      "cpu_only": "CPU Only (-ngl 0)",
+      "custom": "Custom GPU Layers"
+    },
+    "layout": {
+      "footer_tip": "Powered by ONNX Runtime to detect document elements (text/tables/formulas) and reading order.",
+      "onnx_label": "ONNX Model",
+      "path_placeholder": "Select PP-DocLayout ONNX model file (.onnx)",
+      "provider": {
+        "coreml": "CoreML Acceleration (Apple Silicon)",
+        "cpu": "CPU Multi-threaded (Recommended)",
+        "directml": "DirectML GPU Acceleration (DirectX 12)",
+        "hw": "Hardware Acceleration"
+      },
+      "save_btn": "Save Layout Config",
+      "status_missing": "● Model File Not Found",
+      "status_ready": "● Ready (ONNX Runtime)",
+      "test_btn": "Test Model Load",
+      "title": "Document Layout Analysis Model"
+    },
+    "log": {
+      "file_location": "Log file location: {0}",
+      "save_btn": "Save Log Settings",
+      "save_to_file": "Save runtime logs to local file (for troubleshooting and diagnostics)",
+      "title": "Runtime Logs & Diagnostics"
+    },
+    "model_download_label": "Download Model: ",
+    "model_download_sep": "  |  Download: ",
+    "model_name": {
+      "ocr": "OCR Vision Model",
+      "trans": "Translation Model"
+    },
+    "msg": {
+      "api_copied": "{0} API endpoint copied to clipboard:\n{1}",
+      "dict_rescanned": "Scan complete: {0} dictionaries loaded!",
+      "dict_saved": "Dictionary folder saved and rescanned!",
+      "layout_invalid_path": "Please specify a valid PP-DocLayout .onnx model file or directory first!",
+      "layout_saved": "Document layout model settings saved and loaded!",
+      "layout_saved_missing": "Settings saved. Note: The specified ONNX layout model file was not found.",
+      "layout_test_failed": "Failed to load document layout model:\n{0}",
+      "layout_test_ok": "Document layout model test succeeded!\nModel: {0}\nONNX Runtime session initialized and ready!",
+      "log_disabled": "File logging disabled!",
+      "log_enabled": "File logging enabled!",
+      "ocr_check_failed_header": "OCR model validation failed:\n",
+      "ocr_main_missing": " - Main model path is invalid or missing\n",
+      "ocr_mmproj_missing": " - mmproj vision projector path is invalid or missing\n",
+      "ocr_saved": "OCR model and mmproj settings saved!",
+      "ocr_saved_missing": "Settings saved. Note: Please check that both OCR model and mmproj paths are valid.",
+      "ocr_start_failed": "Failed to start OCR vision service: {0}",
+      "ocr_started": "OCR vision service started!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions",
+      "ocr_stopped": "OCR vision service stopped.",
+      "ocr_test_failed": "OCR vision model test failed: {0}",
+      "ocr_test_ok": "OCR vision model is healthy!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions",
+      "ocr_test_tip": "OCR Model Test",
+      "selection_saved": "Selection settings saved and applied!",
+      "start_failed": "Service Start Failed",
+      "start_success": "Service Started",
+      "test_failed_title": "Model Test Failed",
+      "test_ok_title": "Model Test Succeeded",
+      "title": "Settings",
+      "trans_invalid_path": "Please configure a valid .gguf translation model path first!",
+      "trans_saved": "Translation model settings saved!",
+      "trans_saved_missing": "Settings saved. Note: The specified GGUF translation model file was not found.",
+      "trans_start_failed": "Failed to start translation service: {0}",
+      "trans_started": "Translation service started!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions",
+      "trans_stopped": "Translation service stopped.",
+      "trans_test_failed": "Translation model test failed: {0}",
+      "trans_test_ok": "Translation model is healthy!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions"
+    },
+    "ngl_layers": "-ngl Layers",
+    "ocr": {
+      "footer_tip": "Tip: Vision model requires mmproj (CPU mode recommended for <= 8GB VRAM).",
+      "gpu": {
+        "cpu_recommended": "CPU Only (-ngl 0, Recommended)"
+      },
+      "main_label": "Main Model",
+      "main_placeholder": "Select OCR main model GGUF path",
+      "mmproj_offload": "Enable GPU offload for mmproj vision projector (uncheck for <= 8GB VRAM to use CPU)",
+      "mmproj_placeholder": "Select mmproj vision projector file path",
+      "title": "Vision OCR Model"
+    },
+    "open_dir": "Open Folder",
+    "open_model_dir": "Open Model Folder",
+    "port": "Port",
+    "port_auto_hint": "0 (Auto)",
+    "pref": {
+      "about_btn": "About LinguaAlpaca",
+      "about_desc": "View app version, features, open-source license, and project homepage",
+      "about_title": "About LinguaAlpaca",
+      "lang": {
+        "auto": "Follow System (Auto)"
+      },
+      "language_desc": "Switch application display language with instant live update",
+      "language_label": "Interface Language",
+      "theme": {
+        "dark": "Dark Mode",
+        "light": "Light Mode",
+        "system": "Follow System"
+      },
+      "theme_title": "Theme Appearance",
+      "title": "Appearance, Language & About"
+    },
+    "save_config": "Save Config",
+    "selection": {
+      "enable": "Enable global selection translation (show floating icon near cursor on text selection)",
+      "key": {
+        "alt": "Alt Key",
+        "ctrl": "Ctrl Key (Recommended)",
+        "shift": "Shift Key"
+      },
+      "mode": {
+        "click": "③ Double / Triple Click (trigger on double-click word or triple-click paragraph)",
+        "direct": "① Direct Selection (auto-detect after dragging to select text)",
+        "modifier": "② Selection + Modifier Key (hold modifier key while selecting)"
+      },
+      "mode_title": "Trigger Mode",
+      "modifier_label": "Modifier Key",
+      "preserve_clip": "Preserve clipboard (restore original clipboard contents after text extraction)",
+      "save_btn": "Save Selection Settings",
+      "title": "Global Selection Translation"
+    },
+    "start_restart": "Start / Restart",
+    "status": {
+      "loading": "● Loading...",
+      "offline_ready": "● Offline (Configured)",
+      "ready_port": "● Ready (Port: {0})",
+      "unconfigured": "● Not Configured",
+      "unconfigured_short": "● Unconfigured"
+    },
+    "stop_service": "Stop Service",
+    "subtitle": "Manage offline models, selection translation, dictionaries, and app preferences",
+    "tab": {
+      "dict": "Dictionary",
+      "general": "General",
+      "models": "Models",
+      "selection": "Selection"
+    },
+    "test_inference": "Test Inference",
+    "test_model": "Test Model",
+    "title": "Preferences & Settings",
+    "trans": {
+      "file_label": "Model File",
+      "file_placeholder": "Select GGUF model file path",
+      "parallel": {
+        "1": "1 - Serial (Low VRAM)",
+        "2": "2 - Parallel x2",
+        "3": "3 - Parallel x3",
+        "4": "4 - Parallel x4"
+      },
+      "parallel_hint": "(Document translation concurrency; restart translation service to apply)",
+      "parallel_label": "Parallelism",
+      "parallel_tip": "Number of concurrent elements translated during bilingual document parsing. Higher is faster but splits context per slot (default 1).",
+      "title": "Text Translation Model"
+    }
+  },
+  "splash": {
+    "all_ready": "All modules ready, launching application...",
+    "badge": {
+      "dict": "StarDict Dict",
+      "llama": "llama.cpp Engine",
+      "ocr": "Multimodal OCR"
+    },
+    "checking_trans_model": "Checking local translation model configuration...",
+    "config_loaded": "Configuration and logging initialized",
+    "dict_loaded": "Loaded dictionary \"{0}\" ({1} entries)",
+    "dict_more_suffix": " and {0} total",
+    "dict_ready_empty": "Dictionary ready (import dictionaries in Settings)",
+    "dict_ready_unconfigured": "Dictionary ready (folder not configured)",
+    "entering_app": "Initialization complete, entering app...",
+    "init_env": "Initializing runtime environment...",
+    "init_selection": "Initializing global selection listener & bubble...",
+    "loading_config": "Loading core configuration and environment...",
+    "loading_dict_index": "Loading offline dictionary indexes...",
+    "scanning_dicts": "Scanning local StarDict dictionaries...",
+    "slogan": "Local Intelligence, Global Understanding — Offline Multimodal Translation Assistant",
+    "starting": "Starting LinguaAlpaca...",
+    "starting_trans_model": "Starting translation model: {0}",
+    "trans_engine_status": "Translation engine: {0}",
+    "trans_error": "Translation model error: {0}",
+    "trans_ready": "Translation model service is ready",
+    "trans_unconfigured": "Translation model not configured (configure in Settings)"
+  },
+  "status": {
+    "error": "●  Service Error",
+    "listening": "●  Listening",
+    "loading_model": "●  Loading Model...",
+    "model_unconfigured": "●  Model Not Configured",
+    "offline": "●  Offline",
+    "ready": "●  Ready",
+    "trans_unconfigured": "●  Translation Model Not Configured"
+  },
+  "text": {
+    "btn": {
+      "copy_target": "Copy Result",
+      "stop": "Stop",
+      "swap": "Swap",
+      "translate": "Translate"
+    },
+    "clear_source": "Clear source",
+    "copy_target": "Copy translation",
+    "err": {
+      "manager_uninit": "Error: ModelManager is not initialized",
+      "model_not_ready": "Translation model is not ready: {0}\n\nPlease go to Settings to check and configure the translation model path.",
+      "translate_failed": "Translation error: {0}"
+    },
+    "msg": {
+      "copied": "Translation copied to clipboard!",
+      "interrupted": "\n\n[⏹ Translation interrupted by user]",
+      "loading_model": "Loading translation model: {0}\nPlease wait...",
+      "starting_model": "Starting/checking translation model, please wait..."
+    },
+    "paste_source": "Paste text",
+    "perm": {
+      "grant_btn": "Grant Access",
+      "grant_tip": "Open System Settings to grant Accessibility permission for global selection translation",
+      "needs_restart": "●  Permission Granted (Restart Required)",
+      "not_granted": "●  Accessibility Not Granted",
+      "restart_btn": "Restart App",
+      "restart_tip": "Accessibility permission granted! Click to restart the app and activate selection translation"
+    },
+    "source_card": "Source",
+    "speak_source": "Read source aloud",
+    "speak_target": "Read translation aloud",
+    "target_card": "Translation",
+    "title": "Text Translation"
+  },
+  "tray": {
+    "exit": "Quit",
+    "show": "Show Main Window"
+  },
+  "welcome": {
+    "footer": "100% Local Offline Inference · Zero Cloud Data · Privacy First",
+    "go_settings": "Configure Models",
+    "guide": {
+      "dict": "• Local Dictionaries: StarDict offline dictionary support (.ifo / .idx / .dict)",
+      "ocr": "• Document & Image OCR: Powered by {0} vision model to preserve tables and math formulas",
+      "translation": "• Translation Model: Supports {0} and other GGUF models for fast offline streaming translation"
+    },
+    "guide_title": "First-Time Setup: Configure Offline Models or Dictionaries",
+    "heading": "Welcome to LinguaAlpaca",
+    "later": "Later",
+    "subtitle": "Local Intelligence, Global Understanding — Offline Multimodal Translation Assistant",
+    "title": "Welcome to LinguaAlpaca"
+  }
+}

@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "TranslationBubbleFrame.hpp"
+#include "core/I18n.hpp"
 #include "../../core/ClipboardHelper.hpp"
 #include "../../core/WinTtsHelper.hpp"
 #include "../theme/AppIcons.hpp"
@@ -20,9 +21,9 @@ namespace LinguaAlpaca::UI {
 TranslationBubbleFrame::TranslationBubbleFrame(std::shared_ptr<ModelManager> modelManager, wxWindow* parent)
     : wxFrame(parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxFRAME_NO_TASKBAR | wxSTAY_ON_TOP | wxBORDER_NONE)
     , m_modelManager(std::move(modelManager))
-    , m_bubbleSize(dip(420, 290)) {
+    , m_bubbleSize(dip(460, 290)) {
     SetClientSize(m_bubbleSize);
-    SetMinClientSize(dip(320, 200));
+    SetMinClientSize(dip(380, 200));
 
     m_speakBtnTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { UpdateSpeakBtnVisibility(); });
 
@@ -36,13 +37,47 @@ TranslationBubbleFrame::TranslationBubbleFrame(std::shared_ptr<ModelManager> mod
             m_themeDirty = true;
         }
     });
+
+    m_langCallbackId = I18nManager::GetInstance().AddLanguageChangedCallback([this](const std::string&) {
+        ApplyLanguage();
+    });
 }
 
 TranslationBubbleFrame::~TranslationBubbleFrame() {
+    if (m_langCallbackId != 0) {
+        I18nManager::GetInstance().RemoveLanguageChangedCallback(m_langCallbackId);
+        m_langCallbackId = 0;
+    }
     if (m_speakBtnTimer.IsRunning()) {
         m_speakBtnTimer.Stop();
     }
     WinTtsHelper::GetInstance().Stop();
+}
+
+void TranslationBubbleFrame::ApplyLanguage() {
+    if (m_titleText) m_titleText->SetLabel(TR("app.short_name"));
+    if (m_fontDecreaseBtn) m_fontDecreaseBtn->SetToolTip(TR("bubble.tooltip.font_dec"));
+    if (m_fontIncreaseBtn) m_fontIncreaseBtn->SetToolTip(TR("bubble.tooltip.font_inc"));
+    if (m_pinBtn) m_pinBtn->SetToolTip(m_isPinned ? TR("bubble.tooltip.unpin") : TR("bubble.tooltip.pin"));
+    if (m_retryBtn) m_retryBtn->SetToolTip(TR("bubble.tooltip.retry"));
+    if (m_copyBtn) m_copyBtn->SetToolTip(TR("text.copy_target"));
+    if (m_closeBtn) m_closeBtn->SetToolTip(TR("main.tooltip.close"));
+    if (m_sourceToggleBar) m_sourceToggleBar->SetToolTip(TR("bubble.tooltip.toggle_source"));
+    if (m_sourceToggleLabel) {
+        m_sourceToggleLabel->SetLabel(m_isSourceExpanded ? TR("bubble.collapse_source") : TR("bubble.show_source"));
+        m_sourceToggleLabel->SetToolTip(m_isSourceExpanded ? TR("bubble.tooltip.collapse_source") : TR("bubble.tooltip.expand_source"));
+    }
+    if (m_sourcePreviewText && m_isSourceExpanded) {
+        m_sourcePreviewText->SetLabel(TR("bubble.source_retranslate_hint"));
+    }
+    if (m_sourceCtrl) m_sourceCtrl->SetHint(TR("bubble.source_hint"));
+    if (m_sourceSpeakBtn) m_sourceSpeakBtn->SetToolTip(TR("text.speak_source"));
+    if (m_targetSpeakBtn) m_targetSpeakBtn->SetToolTip(TR("text.speak_target"));
+    UpdateLanguageBadge();
+    if (m_headerPanel) m_headerPanel->Layout();
+    if (m_sourceToggleBar) m_sourceToggleBar->Layout();
+    Layout();
+    Refresh();
 }
 
 void TranslationBubbleFrame::InitUI() {
@@ -74,7 +109,7 @@ void TranslationBubbleFrame::InitUI() {
     wxBitmapBundle logoBundle = IconManager::GetIconBundle(SVG::TRANSLATE, wxSize(22, 22), palette.accentPrimary);
     wxStaticBitmap* logoIcon = new wxStaticBitmap(m_headerPanel, wxID_ANY, logoBundle);
 
-    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, L"译灵驼");
+    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, TR("app.short_name"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::WindowTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
@@ -96,12 +131,12 @@ void TranslationBubbleFrame::InitUI() {
         return btn;
     };
 
-    m_fontDecreaseBtn = createHeaderBtn(L"缩小字体 (A-)");
-    m_fontIncreaseBtn = createHeaderBtn(L"放大字体 (A+)");
-    m_pinBtn = createHeaderBtn(L"固定窗口位置");
-    m_retryBtn = createHeaderBtn(L"重新翻译 (再次请求模型)");
-    m_copyBtn = createHeaderBtn(L"复制译文");
-    m_closeBtn = createHeaderBtn(L"关闭");
+    m_fontDecreaseBtn = createHeaderBtn(TR("bubble.tooltip.font_dec"));
+    m_fontIncreaseBtn = createHeaderBtn(TR("bubble.tooltip.font_inc"));
+    m_pinBtn = createHeaderBtn(TR("bubble.tooltip.pin"));
+    m_retryBtn = createHeaderBtn(TR("bubble.tooltip.retry"));
+    m_copyBtn = createHeaderBtn(TR("text.copy_target"));
+    m_closeBtn = createHeaderBtn(TR("main.tooltip.close"));
 
     headerSizer->Add(logoIcon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 10_dip);
     headerSizer->Add(m_titleText, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6_dip);
@@ -119,13 +154,13 @@ void TranslationBubbleFrame::InitUI() {
     m_sourceToggleBar = new wxPanel(m_mainPanel, wxID_ANY, wxDefaultPosition, wxSize(-1, 26_dip), wxBORDER_NONE);
     m_sourceToggleBar->SetBackgroundStyle(wxBG_STYLE_PAINT);
     m_sourceToggleBar->SetCursor(wxCursor(wxCURSOR_HAND));
-    m_sourceToggleBar->SetToolTip(L"点击展开/折叠原文");
+    m_sourceToggleBar->SetToolTip(TR("bubble.tooltip.toggle_source"));
 
     wxBoxSizer* toggleSizer = new wxBoxSizer(wxHORIZONTAL);
     m_sourceToggleIcon = new wxStaticBitmap(m_sourceToggleBar, wxID_ANY, wxBitmapBundle());
     m_sourceToggleIcon->SetCursor(wxCursor(wxCURSOR_HAND));
 
-    m_sourceToggleLabel = new wxStaticText(m_sourceToggleBar, wxID_ANY, L"显示原文");
+    m_sourceToggleLabel = new wxStaticText(m_sourceToggleBar, wxID_ANY, TR("bubble.show_source"));
     m_sourceToggleLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_sourceToggleLabel->SetCursor(wxCursor(wxCURSOR_HAND));
 
@@ -199,7 +234,7 @@ void TranslationBubbleFrame::InitUI() {
     m_sourceCtrl->SetFont(ThemeFont::CreateFont(std::max(8, m_currentFontSize - 1), wxFONTWEIGHT_NORMAL));
     m_sourceCtrl->SetBackgroundColour(palette.windowBg);
     m_sourceCtrl->SetForegroundColour(palette.textPrimary);
-    m_sourceCtrl->SetHint(L"输入或编辑待翻译文本 (Ctrl+Enter 翻译)...");
+    m_sourceCtrl->SetHint(TR("bubble.source_hint"));
 
     if (m_sourceCtrl->GetInnerCtrl()) {
         m_sourceCtrl->GetInnerCtrl()->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& evt) {
@@ -217,7 +252,7 @@ void TranslationBubbleFrame::InitUI() {
 
     m_sourceSpeakBtn = new wxBitmapButton(m_sourcePanel, wxID_ANY, speakBundle, wxDefaultPosition, dip(26, 26), wxBORDER_NONE);
     m_sourceSpeakBtn->SetBackgroundColour(palette.windowBg);
-    m_sourceSpeakBtn->SetToolTip(L"朗读原文");
+    m_sourceSpeakBtn->SetToolTip(TR("text.speak_source"));
     m_sourceSpeakBtn->SetCursor(wxCursor(wxCURSOR_HAND));
     m_sourceSpeakBtn->Hide();
 
@@ -235,7 +270,7 @@ void TranslationBubbleFrame::InitUI() {
 
     m_targetSpeakBtn = new wxBitmapButton(m_targetPanel, wxID_ANY, speakBundle, wxDefaultPosition, dip(26, 26), wxBORDER_NONE);
     m_targetSpeakBtn->SetBackgroundColour(palette.cardBg);
-    m_targetSpeakBtn->SetToolTip(L"朗读译文");
+    m_targetSpeakBtn->SetToolTip(TR("text.speak_target"));
     m_targetSpeakBtn->SetCursor(wxCursor(wxCURSOR_HAND));
     m_targetSpeakBtn->Hide();
 
@@ -293,7 +328,7 @@ void TranslationBubbleFrame::InitUI() {
     m_footerPanel = new wxPanel(m_mainPanel, wxID_ANY);
     wxBoxSizer* footerSizer = new wxBoxSizer(wxHORIZONTAL);
 
-    m_statusText = new wxStaticText(m_footerPanel, wxID_ANY, L"就绪");
+    m_statusText = new wxStaticText(m_footerPanel, wxID_ANY, TR("common.ready"));
     m_statusText->SetFont(ThemeFont::GetFont(FontRole::Caption));
 
     m_resizeGrip = new wxPanel(m_footerPanel, wxID_ANY, wxDefaultPosition, dip(16, 16));
@@ -390,8 +425,8 @@ void TranslationBubbleFrame::ShowAndTranslate(const wxPoint& spawnPos, const std
 
     m_sourceCtrl->SetValue(wxString::FromUTF8(sourceText));
     SetSourcePanelExpanded(false);
-    m_targetCtrl->SetValue(L"正在启动翻译引擎...");
-    m_statusText->SetLabel(L"正在翻译...");
+    m_targetCtrl->SetValue(TR("bubble.starting_engine"));
+    m_statusText->SetLabel(TR("bubble.translating"));
     m_currentFullText.clear();
 
     const int bubbleWidth = m_bubbleSize.GetWidth();
@@ -465,8 +500,8 @@ void TranslationBubbleFrame::ShowAndTranslate(const wxPoint& spawnPos, const std
     UpdateSpeakBtnVisibility();
 
     if (!m_modelManager) {
-        m_targetCtrl->SetValue(L"错误: ModelManager 未初始化");
-        m_statusText->SetLabel(L"异常");
+        m_targetCtrl->SetValue(TR("text.err.manager_uninit"));
+        m_statusText->SetLabel(TR("common.error_short"));
         return;
     }
 
@@ -479,10 +514,10 @@ void TranslationBubbleFrame::ShowAndTranslate(const wxPoint& spawnPos, const std
                                      BindUi([this, sourceText](bool ok, const ServerStatusInfo& info) {
                                          if (!ok) {
                                              if (m_targetCtrl) {
-                                                 m_targetCtrl->SetValue(L"模型未就绪: " + wxString::FromUTF8(info.message) + L"\n请点击右上角「重新翻译」按钮重试。");
+                                                 m_targetCtrl->SetValue(TR_FMT("bubble.err.model_not_ready", info.message));
                                              }
                                              if (m_statusText) {
-                                                 m_statusText->SetLabel(L"模型未就绪 (点击重试)");
+                                                 m_statusText->SetLabel(TR("bubble.status.model_not_ready"));
                                              }
                                          } else {
                                              DoExecuteTranslation(sourceText);
@@ -493,9 +528,9 @@ void TranslationBubbleFrame::ShowAndTranslate(const wxPoint& spawnPos, const std
 void TranslationBubbleFrame::DoExecuteTranslation(const std::string& sourceText) {
     if (!m_modelManager) {
         if (m_targetCtrl)
-            m_targetCtrl->SetValue(L"错误: ModelManager 未初始化");
+            m_targetCtrl->SetValue(TR("text.err.manager_uninit"));
         if (m_statusText)
-            m_statusText->SetLabel(L"异常");
+            m_statusText->SetLabel(TR("common.error_short"));
         return;
     }
 
@@ -513,7 +548,7 @@ void TranslationBubbleFrame::DoExecuteTranslation(const std::string& sourceText)
         m_targetCtrl->Clear();
     m_currentFullText.clear();
     if (m_statusText)
-        m_statusText->SetLabel(L"正在翻译...");
+        m_statusText->SetLabel(TR("bubble.translating"));
 
     m_modelManager->ExecuteTranslationStream(task,
                                              // Token 流式接收
@@ -530,12 +565,12 @@ void TranslationBubbleFrame::DoExecuteTranslation(const std::string& sourceText)
                                                      m_currentFullText = fullText;
                                                      m_targetCtrl->SetMarkdown(fullText);
                                                      if (m_statusText) {
-                                                         m_statusText->SetLabel(L"翻译完成 (" + wxString::FromUTF8(ModelPresets::Translation::kShortName) + L")");
+                                                         m_statusText->SetLabel(TR_FMT("bubble.status.done", ModelPresets::Translation::kShortName));
                                                      }
                                                  } else {
-                                                     m_targetCtrl->SetValue(L"翻译失败: " + wxString::FromUTF8(error) + L"\n\n请点击右上角「重新翻译」按钮重试。");
+                                                     m_targetCtrl->SetValue(TR_FMT("bubble.err.translate_failed", error));
                                                      if (m_statusText) {
-                                                         m_statusText->SetLabel(L"推理失败 (点击重试)");
+                                                         m_statusText->SetLabel(TR("bubble.status.failed"));
                                                      }
                                                  }
                                              }));
@@ -550,11 +585,11 @@ void TranslationBubbleFrame::SetSourcePanelExpanded(bool expanded) {
             m_sourceToggleIcon->SetBitmap(IconManager::GetIconBundle(SVG::CHEVRON_DOWN, wxSize(16, 16), p.accentPrimary));
         }
         if (m_sourceToggleLabel) {
-            m_sourceToggleLabel->SetLabel(L"收起原文");
-            m_sourceToggleLabel->SetToolTip(L"折叠并隐藏原文");
+            m_sourceToggleLabel->SetLabel(TR("bubble.collapse_source"));
+            m_sourceToggleLabel->SetToolTip(TR("bubble.tooltip.collapse_source"));
         }
         if (m_sourcePreviewText) {
-            m_sourcePreviewText->SetLabel(L"(Ctrl+Enter 重新翻译)");
+            m_sourcePreviewText->SetLabel(TR("bubble.source_retranslate_hint"));
         }
 
         int totalH = m_splitter->GetClientSize().y;
@@ -572,8 +607,8 @@ void TranslationBubbleFrame::SetSourcePanelExpanded(bool expanded) {
             m_sourceToggleIcon->SetBitmap(IconManager::GetIconBundle(SVG::CHEVRON_RIGHT, wxSize(16, 16), p.textSecondary));
         }
         if (m_sourceToggleLabel) {
-            m_sourceToggleLabel->SetLabel(L"显示原文");
-            m_sourceToggleLabel->SetToolTip(L"展开并显示原文");
+            m_sourceToggleLabel->SetLabel(TR("bubble.show_source"));
+            m_sourceToggleLabel->SetToolTip(TR("bubble.tooltip.expand_source"));
         }
         UpdateSourcePreview();
 
@@ -974,7 +1009,7 @@ void TranslationBubbleFrame::OnCopyResult(wxCommandEvent&) {
         if (!sel.IsEmpty()) {
             ClipboardHelper::SetClipboardText(sel.ToUTF8().data());
             if (m_statusText) {
-                m_statusText->SetLabel(L"已复制选中文本！");
+                m_statusText->SetLabel(TR("bubble.status.copied_sel"));
             }
             return;
         }
@@ -982,12 +1017,12 @@ void TranslationBubbleFrame::OnCopyResult(wxCommandEvent&) {
     if (!m_currentFullText.empty()) {
         ClipboardHelper::SetClipboardText(m_currentFullText);
         if (m_statusText) {
-            m_statusText->SetLabel(L"已复制译文到剪贴板！");
+            m_statusText->SetLabel(TR("bubble.status.copied_target"));
         }
     } else if (m_targetCtrl && !m_targetCtrl->GetValue().IsEmpty()) {
         ClipboardHelper::SetClipboardText(m_targetCtrl->GetValue().ToUTF8().data());
         if (m_statusText) {
-            m_statusText->SetLabel(L"已复制译文到剪贴板！");
+            m_statusText->SetLabel(TR("bubble.status.copied_target"));
         }
     }
 }
@@ -1001,7 +1036,7 @@ void TranslationBubbleFrame::OnTogglePin(wxCommandEvent&) {
     ThemePalette palette = ThemeManager::GetCurrentPalette();
     wxColour iconColor = m_isPinned ? palette.accentPrimary : palette.textSecondary;
     m_pinBtn->SetBitmap(IconManager::GetIconBundle(SVG::PIN, wxSize(19, 19), iconColor));
-    m_pinBtn->SetToolTip(m_isPinned ? L"已固定窗口位置 (再次点击取消固定)" : L"固定窗口位置");
+    m_pinBtn->SetToolTip(m_isPinned ? TR("bubble.tooltip.unpin") : TR("bubble.tooltip.pin"));
 }
 
 void TranslationBubbleFrame::OnRetry(wxCommandEvent&) {
@@ -1022,17 +1057,17 @@ void TranslationBubbleFrame::OnRetry(wxCommandEvent&) {
     m_currentFullText.clear();
 
     if (m_targetCtrl) {
-        m_targetCtrl->SetValue(L"正在重新连接模型并翻译...");
+        m_targetCtrl->SetValue(TR("bubble.retrying_msg"));
     }
     if (m_statusText) {
-        m_statusText->SetLabel(L"正在重试...");
+        m_statusText->SetLabel(TR("bubble.status.retrying"));
     }
 
     if (!m_modelManager) {
         if (m_targetCtrl)
-            m_targetCtrl->SetValue(L"错误: ModelManager 未初始化");
+            m_targetCtrl->SetValue(TR("text.err.manager_uninit"));
         if (m_statusText)
-            m_statusText->SetLabel(L"异常");
+            m_statusText->SetLabel(TR("common.error_short"));
         return;
     }
 
@@ -1044,10 +1079,10 @@ void TranslationBubbleFrame::OnRetry(wxCommandEvent&) {
                                      BindUi([this, textToTranslate](bool ok, const ServerStatusInfo& info) {
                                          if (!ok) {
                                              if (m_targetCtrl) {
-                                                 m_targetCtrl->SetValue(L"模型启动失败: " + wxString::FromUTF8(info.message) + L"\n请检查模型路径或点击重试。");
+                                                 m_targetCtrl->SetValue(TR_FMT("bubble.err.start_failed", info.message));
                                              }
                                              if (m_statusText) {
-                                                 m_statusText->SetLabel(L"模型未就绪 (点击重试)");
+                                                 m_statusText->SetLabel(TR("bubble.status.model_not_ready"));
                                              }
                                          } else {
                                              DoExecuteTranslation(textToTranslate);
@@ -1065,13 +1100,28 @@ void TranslationBubbleFrame::UpdateLanguageBadge() {
         tgtCode = LanguageHelper::FromCodeName(cfg.targetLang);
     }
 
-    std::string srcName = LanguageHelper::GetDisplayName(srcCode);
-    std::string tgtName = LanguageHelper::GetDisplayName(tgtCode);
-    wxString badgeText = wxString::Format(L"%s → %s", wxString::FromUTF8(srcName), wxString::FromUTF8(tgtName));
+    wxString fullSrc = TR_LANG(srcCode);
+    wxString fullTgt = TR_LANG(tgtCode);
+    wxString fullBadgeText = wxString::Format(L"%s → %s", fullSrc, fullTgt);
+
+    // 悬浮窗顶栏空间紧凑，自动精简较长的英文语种名（如 "Auto Detect" -> "Auto"、"Chinese (Simplified)" -> "Chinese"），完整名称保留在 Tooltip 中
+    auto compactLang = [](LanguageCode code, const wxString& fullName) -> wxString {
+        if (code == LanguageCode::AutoDetect && fullName.Lower() == L"auto detect") {
+            return L"Auto";
+        }
+        int parenPos = fullName.Find(L" (");
+        if (parenPos != wxNOT_FOUND && parenPos > 0) {
+            return fullName.Left(static_cast<size_t>(parenPos));
+        }
+        return fullName;
+    };
+
+    wxString badgeText = wxString::Format(L"%s → %s", compactLang(srcCode, fullSrc), compactLang(tgtCode, fullTgt));
 
     ThemePalette palette = ThemeManager::GetCurrentPalette();
     if (m_langBadge) {
         m_langBadge->SetStatus(badgeText, palette.accentPrimary, palette.bannerBg, palette.bannerBorder);
+        m_langBadge->SetToolTip(fullBadgeText);
     }
 }
 

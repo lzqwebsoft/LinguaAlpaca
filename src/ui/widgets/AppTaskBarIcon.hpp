@@ -11,6 +11,7 @@ class MainFrame;
 class AppTaskBarIcon : public wxTaskBarIcon {
 public:
     explicit AppTaskBarIcon(MainFrame* mainFrame);
+    void UpdateLanguage();
     ~AppTaskBarIcon() override = default;
 
     wxMenu* CreatePopupMenu() override;

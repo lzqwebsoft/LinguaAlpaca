@@ -16,9 +16,10 @@ CustomButton::CustomButton(wxWindow *parent, wxWindowID id,
   SetCursor(wxCursor(wxCURSOR_HAND));
 
   if (size.x > 0 && size.y > 0) {
-    SetMinSize(size);
-    SetMaxSize(size);
-    SetSize(size);
+    wxSize best = DoGetBestSize();
+    SetMinSize(best);
+    SetMaxSize(best);
+    SetSize(best);
   } else if (m_buttonStyle == ButtonStyle::CheckBox) {
     SetFont(ThemeFont::GetFont(FontRole::Control));
     SetInitialSize(DoGetBestSize());
@@ -38,11 +39,12 @@ CustomButton::CustomButton(wxWindow *parent, wxWindowID id,
 void CustomButton::SetLabel(const wxString &label) {
   m_label = label;
   InvalidateBestSize();
-  if (m_explicitSize.x <= 0 || m_explicitSize.y <= 0) {
-    wxSize best = DoGetBestSize();
-    SetMinSize(best);
-    SetSize(best);
+  wxSize best = DoGetBestSize();
+  SetMinSize(best);
+  if (m_explicitSize.x > 0 && m_explicitSize.y > 0) {
+    SetMaxSize(best);
   }
+  SetSize(best);
   if (GetParent()) {
     GetParent()->Layout();
   }
@@ -60,11 +62,12 @@ bool CustomButton::SetFont(const wxFont &font) {
     return false;
   }
   InvalidateBestSize();
-  if (m_explicitSize.x <= 0 || m_explicitSize.y <= 0) {
-    wxSize best = DoGetBestSize();
-    SetMinSize(best);
-    SetSize(best);
+  wxSize best = DoGetBestSize();
+  SetMinSize(best);
+  if (m_explicitSize.x > 0 && m_explicitSize.y > 0) {
+    SetMaxSize(best);
   }
+  SetSize(best);
   if (GetParent()) {
     GetParent()->Layout();
   }
@@ -80,11 +83,12 @@ void CustomButton::SetIcon(const char *svgContent, const wxSize &iconSize,
   m_iconBundle =
       IconManager::GetIconBundle(svgContent, iconSize, tintColor);
   InvalidateBestSize();
-  if (m_explicitSize.x <= 0 || m_explicitSize.y <= 0) {
-    wxSize best = DoGetBestSize();
-    SetMinSize(best);
-    SetSize(best);
+  wxSize best = DoGetBestSize();
+  SetMinSize(best);
+  if (m_explicitSize.x > 0 && m_explicitSize.y > 0) {
+    SetMaxSize(best);
   }
+  SetSize(best);
   if (GetParent()) {
     GetParent()->Layout();
   }
@@ -93,7 +97,16 @@ void CustomButton::SetIcon(const char *svgContent, const wxSize &iconSize,
 
 wxSize CustomButton::DoGetBestSize() const {
   if (m_explicitSize.x > 0 && m_explicitSize.y > 0) {
-    return m_explicitSize;
+    if (m_label.IsEmpty()) {
+      return m_explicitSize;
+    }
+    wxClientDC dc(const_cast<CustomButton *>(this));
+    wxFont font = GetFont().IsOk() ? GetFont() : ThemeFont::GetFont(FontRole::Control, true);
+    dc.SetFont(font);
+    wxSize extent = dc.GetTextExtent(m_label);
+    int iconW = m_iconBundle.IsOk() ? (m_iconReqSize.x + 6_dip) : 0;
+    int neededW = extent.x + iconW + 28_dip;
+    return wxSize((std::max)(m_explicitSize.x, neededW), m_explicitSize.y);
   }
   if (m_buttonStyle == ButtonStyle::CheckBox) {
     wxClientDC dc(const_cast<CustomButton *>(this));

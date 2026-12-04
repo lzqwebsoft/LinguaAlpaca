@@ -10,6 +10,7 @@
 
 #include "core/Logger.hpp"
 #include "core/Config.hpp"
+#include "core/I18n.hpp"
 #include "core/ModelManager.hpp"
 #include "core/SelectionService.hpp"
 #include "core/PlatformHelper.hpp"
@@ -87,8 +88,9 @@ public:
             UI::ThemeManager::GetInstance().RefreshSystemTheme();
         });
 
-        // 1. 初始化配置管理器与统一模型推理调度中枢
+        // 1. 初始化配置管理器、多语言资源与统一模型推理调度中枢
         auto configManager = std::make_shared<ConfigManager>();
+        I18nManager::GetInstance().Initialize(configManager->GetConfig().uiLanguage);
         m_modelManager = std::make_shared<ModelManager>(configManager);
 
         // 启动画面创建前即应用主题偏好 (确保 SplashScreen 启动即匹配 Light / Dark / System)
@@ -160,6 +162,7 @@ public:
         }
         UI::PlatformThemeHelper::StopSystemThemeMonitor();
         UI::ThemeManager::GetInstance().ClearCallbacks();
+        I18nManager::GetInstance().ClearCallbacks();
         return wxApp::OnExit();
     }
 

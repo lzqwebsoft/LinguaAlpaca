@@ -1,4 +1,5 @@
 #include "LogView.hpp"
+#include "core/I18n.hpp"
 #include "core/ClipboardHelper.hpp"
 #include "theme/Theme.hpp"
 #include "theme/IconManager.hpp"
@@ -58,7 +59,7 @@ void LogView::InitUI() {
     wxBitmapBundle logIconBundle = IconManager::GetIconBundle(SVG::LOG, wxSize(20, 20), palette.accentPrimary);
     m_titleIcon = new wxStaticBitmap(m_headerPanel, wxID_ANY, logIconBundle);
 
-    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, L"运行与诊断日志");
+    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, TR("log.title"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::SectionTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
@@ -68,13 +69,13 @@ void LogView::InitUI() {
 
     // 过滤等级 Choice
     wxArrayString levels;
-    levels.Add(L"全部等级");
+    levels.Add(TR("log.filter.all"));
     levels.Add(L"DEBUG");
     levels.Add(L"INFO");
     levels.Add(L"WARN");
     levels.Add(L"ERROR");
 
-    wxStaticText* filterLabel = new wxStaticText(m_headerPanel, wxID_ANY, L"过滤");
+    wxStaticText* filterLabel = new wxStaticText(m_headerPanel, wxID_ANY, TR("log.filter.label"));
     filterLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     filterLabel->SetForegroundColour(palette.textSecondary);
 
@@ -86,15 +87,32 @@ void LogView::InitUI() {
     filterSizer->Add(m_filterChoice, 0, wxALIGN_CENTER_VERTICAL);
 
     // 自动滚动 Checkbox
-    m_autoScrollCheck = new CustomButton(m_headerPanel, wxID_ANY, L"自动滚动", ButtonStyle::CheckBox);
+    m_autoScrollCheck = new CustomButton(m_headerPanel, wxID_ANY, TR("log.auto_scroll"), ButtonStyle::CheckBox);
     m_autoScrollCheck->SetValue(true);
     m_autoScrollCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_autoScrollCheck->SetForegroundColour(palette.textPrimary);
 
     // 功能按钮
-    m_clearBtn = new CustomButton(m_headerPanel, wxID_ANY, L"清空", ButtonStyle::Secondary, wxDefaultPosition, dip(64, 28));
-    m_copyBtn = new CustomButton(m_headerPanel, wxID_ANY, L"复制全部", ButtonStyle::Secondary, wxDefaultPosition, dip(88, 28));
-    m_openDirBtn = new CustomButton(m_headerPanel, wxID_ANY, L"打开日志目录", ButtonStyle::Secondary, wxDefaultPosition, dip(110, 28));
+    m_clearBtn = new CustomButton(m_headerPanel, wxID_ANY, TR("common.clear"), ButtonStyle::Secondary, wxDefaultPosition, dip(72, 28));
+    m_copyBtn = new CustomButton(m_headerPanel, wxID_ANY, TR("log.copy_all"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 28));
+    m_openDirBtn = new CustomButton(m_headerPanel, wxID_ANY, TR("log.open_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(120, 28));
+
+    m_i18n.BindLabel(m_titleText, "log.title");
+    m_i18n.BindLabel(filterLabel, "log.filter.label");
+    m_i18n.BindCustom(m_filterChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("log.filter.all"));
+        c->Append(L"DEBUG");
+        c->Append(L"INFO");
+        c->Append(L"WARN");
+        c->Append(L"ERROR");
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_autoScrollCheck, "log.auto_scroll");
+    m_i18n.BindLabel(m_clearBtn, "common.clear");
+    m_i18n.BindLabel(m_copyBtn, "log.copy_all");
+    m_i18n.BindLabel(m_openDirBtn, "log.open_dir");
 
     headerSizer->Add(filterSizer, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12_dip);
     headerSizer->Add(m_autoScrollCheck, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12_dip);
@@ -315,6 +333,14 @@ void LogView::UpdateTheme() {
         m_isDirty = true;
     }
     Refresh();
+}
+
+void LogView::ApplyLanguage() {
+    m_i18n.Apply(this);
+    if (m_headerPanel) {
+        m_headerPanel->Layout();
+        m_headerPanel->Refresh();
+    }
 }
 
 } // namespace LinguaAlpaca::UI

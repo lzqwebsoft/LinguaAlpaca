@@ -10,15 +10,17 @@
 
 #include "AsyncTrackable.hpp"
 #include "theme/ThemeBinder.hpp"
+#include "i18n/I18nBinder.hpp"
 
 namespace LinguaAlpaca::UI {
 
-class TextView : public wxPanel, public AsyncTrackable, public IThemeable {
+class TextView : public wxPanel, public AsyncTrackable, public IThemeable, public ILocalizable {
 public:
     TextView(wxWindow* parent, std::shared_ptr<ModelManager> modelManager, wxWindowID id = wxID_ANY);
     ~TextView() override;
 
     void UpdateTheme() override;
+    void ApplyLanguage() override;
     void UpdateStatusBadge();
     void SetSourceText(const wxString& text);
     void SetSourceTextAndTranslate(const wxString& text);
@@ -56,6 +58,7 @@ private:
     CustomButton* m_swapBtn{nullptr};
     CustomButton* m_copyBtn{nullptr};
     ThemeBinder m_theme;
+    I18nBinder m_i18n;
 };
 
 } // namespace LinguaAlpaca::UI

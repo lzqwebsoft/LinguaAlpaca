@@ -3,6 +3,7 @@
 #include <vector>
 #include "AsyncTrackable.hpp"
 #include "theme/ThemeBinder.hpp"
+#include "i18n/I18nBinder.hpp"
 #include "core/Logger.hpp"
 #include "core/Config.hpp"
 #include "widgets/CustomButton.hpp"
@@ -11,7 +12,7 @@
 
 namespace LinguaAlpaca::UI {
 
-class LogView : public wxPanel, public AsyncTrackable, public IThemeable {
+class LogView : public wxPanel, public AsyncTrackable, public IThemeable, public ILocalizable {
 public:
     LogView(wxWindow* parent,
             std::shared_ptr<ConfigManager> configManager,
@@ -19,6 +20,7 @@ public:
     ~LogView() override;
 
     void UpdateTheme() override;
+    void ApplyLanguage() override;
     void AppendLogMessage(const LogMessage& msg, bool scrollToBottom = true);
     void ReloadLogs();
     bool Show(bool show = true) override;
@@ -37,6 +39,7 @@ private:
     bool m_autoScroll{true};
     bool m_isDirty{true};
     ThemeBinder m_theme;
+    I18nBinder m_i18n;
 
     // UI Elements
     wxPanel* m_headerPanel{nullptr};

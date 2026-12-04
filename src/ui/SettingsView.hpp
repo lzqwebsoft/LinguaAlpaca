@@ -8,6 +8,7 @@
 #include "core/Config.hpp"
 #include "AsyncTrackable.hpp"
 #include "theme/ThemeBinder.hpp"
+#include "i18n/I18nBinder.hpp"
 #include "widgets/CustomButton.hpp"
 #include "widgets/CustomChoice.hpp"
 #include "widgets/CustomInputBox.hpp"
@@ -19,7 +20,7 @@
 
 namespace LinguaAlpaca::UI {
 
-class SettingsView : public wxPanel, public AsyncTrackable, public IThemeable {
+class SettingsView : public wxPanel, public AsyncTrackable, public IThemeable, public ILocalizable {
 public:
     SettingsView(wxWindow* parent,
                  std::shared_ptr<ModelManager> modelManager,
@@ -27,6 +28,7 @@ public:
     ~SettingsView();
 
     void UpdateTheme() override;
+    void ApplyLanguage() override;
     void SetModelPath(const wxString& path);
     void SetOcrModelPath(const wxString& mainPath, const wxString& mmprojPath);
     bool Show(bool show = true) override;
@@ -283,16 +285,27 @@ private:
     // UI Elements - 6. 偏好设置 Group
     wxPanel* m_prefCard{nullptr};
     wxStaticText* m_prefTitle{nullptr};
+    wxStaticText* m_uiLangLabel{nullptr};
+    wxStaticText* m_uiLangDescText{nullptr};
+    CustomChoice* m_uiLangChoice{nullptr};
+    std::vector<std::string> m_uiLangCodes;
     LeftAlignedRadioBox* m_themeRadioBox{nullptr};
+    wxStaticText* m_aboutTitleText{nullptr};
     CustomButton* m_aboutBtn{nullptr};
     wxStaticText* m_aboutDescText{nullptr};
+    wxPanel* m_prefDivider1{nullptr};
+    wxPanel* m_prefDivider2{nullptr};
 
+    void PopulateUiLanguageChoice();
+    void OnUiLanguageChanged(wxCommandEvent& event);
+    void SetUiLanguageConfig(const AppConfig& cfg);
     void OnThemeRadioChanged(wxCommandEvent& event);
     void OnShowAboutDialog(wxCommandEvent& event);
     void SetThemeConfig(const AppConfig& cfg);
 
     wxString m_configuredPath;
     ThemeBinder m_theme;
+    I18nBinder m_i18n;
 };
 
 } // namespace LinguaAlpaca::UI

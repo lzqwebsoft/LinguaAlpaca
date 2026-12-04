@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "LlamaServer.hpp"
+#include "../I18n.hpp"
 #include "core/Logger.hpp"
 
 #include <chrono>
@@ -462,7 +463,7 @@ bool LlamaServer::QueryHealth(ServerStatusInfo& outInfo) const {
 
     if (!IsAlive() || m_baseUrl.empty()) {
         outInfo.state = ServerHealthState::Offline;
-        outInfo.message = "服务未启动";
+        outInfo.message = TR_STD("core.server.not_started");
         return false;
     }
 
@@ -474,30 +475,30 @@ bool LlamaServer::QueryHealth(ServerStatusInfo& outInfo) const {
         auto res = cli.Get(join_path(parts, "/health"));
         if (!res) {
             outInfo.state = ServerHealthState::Loading;
-            outInfo.message = "服务正在启动...";
+            outInfo.message = TR_STD("core.server.starting");
             return false;
         }
 
         if (res->status == 200) {
             outInfo.state = ServerHealthState::Ready;
-            outInfo.message = "服务已就绪";
+            outInfo.message = TR_STD("core.server.ready");
             return true;
         } else if (res->status == 503) {
             outInfo.state = ServerHealthState::Loading;
-            outInfo.message = "正在加载模型权重...";
+            outInfo.message = TR_STD("core.server.loading_weights");
             return false;
         } else {
             outInfo.state = ServerHealthState::Error;
-            outInfo.message = "服务返回错误代码: " + std::to_string(res->status);
+            outInfo.message = TR_FMT_STD("core.server.http_error", res->status);
             return false;
         }
     } catch (const std::exception& e) {
         outInfo.state = ServerHealthState::Loading;
-        outInfo.message = std::string("连接探针中: ") + e.what();
+        outInfo.message = TR_FMT_STD("core.server.probing", e.what());
         return false;
     } catch (...) {
         outInfo.state = ServerHealthState::Loading;
-        outInfo.message = "等待服务响应...";
+        outInfo.message = TR_STD("core.server.waiting");
         return false;
     }
 }
@@ -523,7 +524,7 @@ bool LlamaServer::WaitUntilReady(
         if (QueryHealth(info)) {
             if (info.state == ServerHealthState::Ready) {
                 LOG_INFO("LlamaServer", "Server is ready at " + m_baseUrl);
-                if (onStatus) onStatus("服务已就绪 (端口: " + std::to_string(m_port) + ")");
+                if (onStatus) onStatus(TR_FMT_STD("core.server.ready_port", m_port));
                 return true;
             }
         }
@@ -558,7 +559,7 @@ bool LlamaServer::EnsureModelRunning(
     if (IsAlive() && sameConfig) {
         ServerStatusInfo info;
         if (QueryHealth(info) && info.state == ServerHealthState::Ready) {
-            if (onStatus) onStatus("服务已就绪 (端口: " + std::to_string(m_port) + ")");
+            if (onStatus) onStatus(TR_FMT_STD("core.server.ready_port", m_port));
             return true;
         }
     }
@@ -568,7 +569,7 @@ bool LlamaServer::EnsureModelRunning(
     }
 
     if (onStatus) {
-        onStatus("正在拉起 llama-server 引擎进程...");
+        onStatus(TR_STD("core.server.launching"));
     }
 
     Stop();
@@ -578,20 +579,20 @@ bool LlamaServer::EnsureModelRunning(
     }
 
     if (!Start(config)) {
-        if (onStatus) onStatus("llama-server 进程启动失败");
+        if (onStatus) onStatus(TR_STD("core.server.launch_failed"));
         return false;
     }
 
     if (onStatus) {
-        onStatus("正在装载模型权重与分配计算资源 (端口 " + std::to_string(m_port) + ")...");
+        onStatus(TR_FMT_STD("core.server.loading_port", m_port));
     }
 
     bool ready = WaitUntilReady(45, shouldAbort, onStatus);
     if (ready) {
-        if (onStatus) onStatus("模型已成功就绪并正常运行");
+        if (onStatus) onStatus(TR_STD("core.server.model_ready"));
     } else {
         if (onStatus && (!shouldAbort || !shouldAbort())) {
-            onStatus("模型加载超时或启动失败");
+            onStatus(TR_STD("core.server.load_timeout"));
         }
     }
     return ready;

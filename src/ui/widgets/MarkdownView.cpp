@@ -1,4 +1,5 @@
 #include "MarkdownView.hpp"
+#include "core/I18n.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -216,7 +217,7 @@ void MarkdownView::InitUI() {
 
     // 1. 初始化源码模式下的 TextCtrl
     m_textCtrl = new TextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE);
-    m_textCtrl->SetHint(L"此处呈现 Markdown 源码与结构化文本...");
+    m_textCtrl->SetHint(TR("markdown.source_hint"));
     m_textCtrl->GetInnerCtrl()->Bind(wxEVT_TEXT, [this](wxCommandEvent& e) {
         if (m_currentMode == MarkdownViewMode::Source) {
             m_rawMarkdown = m_textCtrl->GetValue().ToUTF8().data();

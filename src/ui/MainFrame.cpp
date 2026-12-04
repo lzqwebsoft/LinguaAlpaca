@@ -5,6 +5,7 @@
 #include "widgets/WelcomeModelDialog.hpp"
 #include "widgets/AppTaskBarIcon.hpp"
 #include "core/PlatformHelper.hpp"
+#include "core/I18n.hpp"
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
 #include <wx/display.h>
@@ -19,7 +20,7 @@
 namespace LinguaAlpaca::UI {
 
     MainFrame::MainFrame(std::shared_ptr<ModelManager> modelManager)
-        : wxFrame(nullptr, wxID_ANY, L"译灵驼 · LinguaAlpaca", wxDefaultPosition,
+        : wxFrame(nullptr, wxID_ANY, TR("app.title"), wxDefaultPosition,
             wxDefaultSize, wxBORDER_NONE),
         m_modelManager(std::move(modelManager)) {
         SetIcons(IconManager::GetAppIconBundle());
@@ -85,6 +86,11 @@ namespace LinguaAlpaca::UI {
             ApplyTheme();
         });
 
+        // 注册全局多语言热切换回调
+        m_langCallbackId = I18nManager::GetInstance().AddLanguageChangedCallback([this](const std::string&) {
+            ApplyLanguage();
+        });
+
         // 根据已保存配置初始化主题偏好
         if (m_modelManager && m_modelManager->GetConfigManager()) {
             auto cfg = m_modelManager->GetConfigManager()->GetConfig();
@@ -99,10 +105,30 @@ namespace LinguaAlpaca::UI {
     }
 
     MainFrame::~MainFrame() {
+        if (m_langCallbackId != 0) {
+            I18nManager::GetInstance().RemoveLanguageChangedCallback(m_langCallbackId);
+            m_langCallbackId = 0;
+        }
         if (m_taskBarIcon) {
             m_taskBarIcon->RemoveIcon();
             m_taskBarIcon.reset();
         }
+    }
+
+    void MainFrame::ApplyLanguage() {
+        wxWindowUpdateLocker lock(this);
+        SetTitle(TR("app.title"));
+        m_i18n.Apply(this);
+        UpdateMaxButtonState();
+        if (m_taskBarIcon) {
+            m_taskBarIcon->UpdateLanguage();
+        }
+        if (m_topHeaderPanel) {
+            m_topHeaderPanel->Layout();
+            m_topHeaderPanel->Refresh();
+        }
+        Layout();
+        Refresh();
     }
 
     void MainFrame::InitUI() {
@@ -123,7 +149,7 @@ namespace LinguaAlpaca::UI {
         wxBitmapBundle logoBundle = IconManager::GetAppLogoBundle(wxSize(30, 30));
         m_logoIcon = new wxStaticBitmap(m_topHeaderPanel, wxID_ANY, logoBundle);
 
-        m_appNameText = new wxStaticText(m_topHeaderPanel, wxID_ANY, L"译灵驼 · LinguaAlpaca");
+        m_appNameText = new wxStaticText(m_topHeaderPanel, wxID_ANY, TR("app.title"));
         m_appNameText->SetFont(ThemeFont::GetFont(FontRole::SectionTitle));
         m_appNameText->SetForegroundColour(palette.textPrimary);
         m_appNameText->SetBackgroundColour(palette.sidebarBg);
@@ -132,20 +158,25 @@ namespace LinguaAlpaca::UI {
         bool isLight = ThemeManager::GetInstance().GetCurrentTheme() == ThemeMode::Light;
         m_themeBtn = new CustomButton(m_topHeaderPanel, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(30, 28));
         m_themeBtn->SetIcon(isLight ? SVG::MOON : SVG::SUN, dip(14, 14), palette.textSecondary);
-        m_themeBtn->SetToolTip(L"切换明暗主题");
+        m_themeBtn->SetToolTip(TR("main.tooltip.theme"));
 
         // 自定义窗口控制按钮 (SVG 最小化, 放大/还原, 关闭)
         m_minBtn = new CustomButton(m_topHeaderPanel, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(30, 28));
         m_minBtn->SetIcon(SVG::MINIMIZE, dip(13, 13), palette.textSecondary);
-        m_minBtn->SetToolTip(L"最小化到系统托盘");
+        m_minBtn->SetToolTip(TR("main.tooltip.minimize"));
 
         m_maxBtn = new CustomButton(m_topHeaderPanel, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(30, 28));
         m_maxBtn->SetIcon(SVG::MAXIMIZE, dip(13, 13), palette.textSecondary);
-        m_maxBtn->SetToolTip(L"最大化 / 还原");
+        m_maxBtn->SetToolTip(TR("main.tooltip.maximize"));
 
         m_closeBtn = new CustomButton(m_topHeaderPanel, wxID_ANY, L"", ButtonStyle::Close, wxDefaultPosition, dip(32, 28));
         m_closeBtn->SetIcon(SVG::CLOSE, dip(13, 13), palette.textSecondary);
-        m_closeBtn->SetToolTip(L"关闭");
+        m_closeBtn->SetToolTip(TR("main.tooltip.close"));
+
+        m_i18n.BindLabel(m_appNameText, "app.title");
+        m_i18n.BindTooltip(m_themeBtn, "main.tooltip.theme");
+        m_i18n.BindTooltip(m_minBtn, "main.tooltip.minimize");
+        m_i18n.BindTooltip(m_closeBtn, "main.tooltip.close");
 
         headerSizer->Add(m_logoIcon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
         headerSizer->Add(m_appNameText, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 10_dip);
@@ -544,7 +575,7 @@ namespace LinguaAlpaca::UI {
         auto palette = ThemeColors::GetCurrentPalette();
         bool max = IsCustomMaximized();
         m_maxBtn->SetIcon(max ? SVG::RESTORE : SVG::MAXIMIZE, dip(13, 13), palette.textSecondary);
-        m_maxBtn->SetToolTip(max ? L"还原" : L"最大化 / 还原");
+        m_maxBtn->SetToolTip(max ? TR("main.tooltip.restore") : TR("main.tooltip.maximize"));
         m_maxBtn->Refresh();
     }
 

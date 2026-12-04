@@ -9,6 +9,7 @@
 #include "core/dict/DictEngine.hpp"
 #include "AsyncTrackable.hpp"
 #include "theme/ThemeBinder.hpp"
+#include "i18n/I18nBinder.hpp"
 #include "widgets/CustomButton.hpp"
 #include "widgets/CustomChoice.hpp"
 #include "widgets/TextCtrl.hpp"
@@ -18,7 +19,7 @@
 
 namespace LinguaAlpaca::UI {
 
-class DictView : public wxPanel, public AsyncTrackable, public IThemeable {
+class DictView : public wxPanel, public AsyncTrackable, public IThemeable, public ILocalizable {
 public:
     DictView(wxWindow* parent,
              std::shared_ptr<ModelManager> modelManager,
@@ -26,6 +27,7 @@ public:
     ~DictView() override;
 
     void UpdateTheme() override;
+    void ApplyLanguage() override;
     void RefreshDictList();
     void SearchWord(const wxString& word);
 
@@ -92,6 +94,7 @@ private:
     std::vector<DictInfo> m_cachedDictInfos;
     std::vector<DictSearchResult> m_lastSearchResults;
     ThemeBinder m_theme;
+    I18nBinder m_i18n;
 };
 
 } // namespace LinguaAlpaca::UI

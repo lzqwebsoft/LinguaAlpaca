@@ -1,4 +1,5 @@
 #include "SidebarNav.hpp"
+#include "core/I18n.hpp"
 #include "../theme/IconManager.hpp"
 #include <wx/graphics.h>
 #include <wx/dcbuffer.h>
@@ -14,12 +15,12 @@ SidebarNav::SidebarNav(wxWindow* parent, wxWindowID id)
     SetBackgroundStyle(wxBG_STYLE_PAINT);
 
     m_items = {
-        { 0, L"文本", SVG::TEXT },
-        { 1, L"OCR", SVG::OCR },
-        { 2, L"词典", SVG::DICTIONARY },
-        { 3, L"日志", SVG::LOG }
+        { 0, "nav.text", TR("nav.text"), SVG::TEXT },
+        { 1, "nav.ocr", TR("nav.ocr"), SVG::OCR },
+        { 2, "nav.dict", TR("nav.dict"), SVG::DICTIONARY },
+        { 3, "nav.log", TR("nav.log"), SVG::LOG }
     };
-    m_bottomItem = { 4, L"设置", SVG::SETTINGS };
+    m_bottomItem = { 4, "nav.settings", TR("nav.settings"), SVG::SETTINGS };
 
     Bind(wxEVT_PAINT, &SidebarNav::OnPaint, this);
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
@@ -47,6 +48,14 @@ SidebarNav::SidebarNav(wxWindow* parent, wxWindowID id)
     });
 }
 
+void SidebarNav::ApplyLanguage() {
+    for (auto& item : m_items) {
+        item.label = TR(item.labelKey);
+    }
+    m_bottomItem.label = TR(m_bottomItem.labelKey);
+    Refresh();
+}
+
 void SidebarNav::SetDragCallbacks(
     std::function<void(wxWindow*)> onStartDrag,
     std::function<void(wxMouseEvent&)> onDragging,
@@ -62,7 +71,7 @@ int SidebarNav::HitTest(const wxPoint& pt) const {
     wxSize size = GetClientSize();
     if (size.x <= 0 || size.y <= 0) return -1;
 
-    int itemMarginX = 12_dip;
+    int itemMarginX = 8_dip;
     if (pt.x < itemMarginX || pt.x > size.x - itemMarginX) {
         return -1;
     }
@@ -113,17 +122,18 @@ void SidebarNav::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     int topOffset = 16_dip;
     int itemBoxHeight = 58_dip;
     int itemRadius = 10_dip;
-    int itemMarginX = 12_dip;
+    int itemMarginX = 8_dip;
 
     auto drawItem = [&](const SidebarNavItem& item, int yPos, bool isSelected, bool isHovered) {
+        int boxW = size.x - itemMarginX * 2;
         if (isSelected) {
             gc->SetBrush(gc->CreateBrush(wxBrush(palette.accentPrimary)));
             gc->SetPen(*wxTRANSPARENT_PEN);
-            gc->DrawRoundedRectangle(itemMarginX, yPos, size.x - itemMarginX * 2, itemBoxHeight, itemRadius);
+            gc->DrawRoundedRectangle(itemMarginX, yPos, boxW, itemBoxHeight, itemRadius);
         } else if (isHovered) {
             gc->SetBrush(gc->CreateBrush(wxBrush(palette.windowBg)));
             gc->SetPen(*wxTRANSPARENT_PEN);
-            gc->DrawRoundedRectangle(itemMarginX, yPos, size.x - itemMarginX * 2, itemBoxHeight, itemRadius);
+            gc->DrawRoundedRectangle(itemMarginX, yPos, boxW, itemBoxHeight, itemRadius);
         }
 
         wxColour iconTextColour = isSelected ? *wxWHITE : (isHovered ? palette.textPrimary : palette.textSecondary);
@@ -135,11 +145,19 @@ void SidebarNav::OnPaint(wxPaintEvent& WXUNUSED(event)) {
             gc->DrawBitmap(bmp, (size.x - iconSz.x) / 2.0, yPos + 8_dip, iconSz.x, iconSz.y);
         }
 
-        // Label
+        // Label (超宽时自动微缩字号，确保在胶囊边框内保留舒适左右留白)
         wxFont labelFont = ThemeFont::GetFont(FontRole::Control, isSelected);
         gc->SetFont(labelFont, iconTextColour);
-        double lw, lh;
+        double lw = 0, lh = 0;
         gc->GetTextExtent(item.label, &lw, &lh);
+        double maxLabelW = boxW - 8_dip;
+        int ptSize = labelFont.GetPointSize();
+        while (lw > maxLabelW && ptSize > 8) {
+            --ptSize;
+            labelFont.SetPointSize(ptSize);
+            gc->SetFont(labelFont, iconTextColour);
+            gc->GetTextExtent(item.label, &lw, &lh);
+        }
         gc->DrawText(item.label, (size.x - lw) / 2.0, yPos + 34_dip);
     };
 

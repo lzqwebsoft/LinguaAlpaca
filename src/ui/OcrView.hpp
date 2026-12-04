@@ -12,6 +12,7 @@
 #include <atomic>
 #include "AsyncTrackable.hpp"
 #include "theme/ThemeBinder.hpp"
+#include "i18n/I18nBinder.hpp"
 #include "core/ModelManager.hpp"
 #include "widgets/CardPanel.hpp"
 #include "widgets/CustomButton.hpp"
@@ -35,7 +36,7 @@ enum class DropzoneHoverAction {
     PdfSlider
 };
 
-class OcrView : public wxPanel, public AsyncTrackable, public IThemeable {
+class OcrView : public wxPanel, public AsyncTrackable, public IThemeable, public ILocalizable {
 public:
     OcrView(wxWindow* parent,
             std::shared_ptr<ModelManager> modelManager,
@@ -44,6 +45,7 @@ public:
     ~OcrView() override;
 
     void UpdateTheme() override;
+    void ApplyLanguage() override;
     void UpdateStatusBadge();
     void OnImageFileDropped(const wxString& filePath);
     void SetTranslateCallback(std::function<void(const wxString&)> callback) {
@@ -185,6 +187,7 @@ private:
 
     std::function<void(const wxString&)> m_onTranslateCallback;
     ThemeBinder m_theme;
+    I18nBinder m_i18n;
 };
 
 class OcrFileDropTarget : public wxFileDropTarget {

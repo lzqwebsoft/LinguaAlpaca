@@ -138,6 +138,27 @@ namespace LinguaAlpaca {
         });
     }
 
+    void ConfigManager::SaveUiLanguage(const std::string& uiLanguage) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_config.uiLanguage = uiLanguage;
+        }
+        Save();
+    }
+
+    void ConfigManager::SaveUiLanguageAsync(const std::string& uiLanguage) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_config.uiLanguage = uiLanguage;
+        }
+        if (m_asyncSaveFuture.valid()) {
+            m_asyncSaveFuture.wait();
+        }
+        m_asyncSaveFuture = std::async(std::launch::async, [this]() {
+            Save();
+        });
+    }
+
     void ConfigManager::SaveSelectionConfig(bool enabled, int mode, int modifierKey, bool preserveClip) {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -186,6 +207,7 @@ namespace LinguaAlpaca {
         m_config.layoutExecutionProvider = fileConfig.ReadLong("/LayoutModel/ExecutionProvider", 0);
         m_config.layoutThreads = fileConfig.ReadLong("/LayoutModel/Threads", 0);
         m_config.themeMode = fileConfig.Read("/UI/Theme", "Light").ToUTF8().data();
+        m_config.uiLanguage = fileConfig.Read("/UI/Language", "auto").ToUTF8().data();
         m_config.autoRead = fileConfig.ReadBool("/UI/AutoRead", false);
         m_config.selectionAutoTranslate = fileConfig.ReadBool("/UI/SelectionAutoTranslate", true);
         m_config.bubbleFontSize = fileConfig.ReadLong("/UI/BubbleFontSize", m_config.bubbleFontSize);
@@ -237,6 +259,7 @@ namespace LinguaAlpaca {
         fileConfig.Write("/OCRModel/Path", wxString::FromUTF8(m_config.ocrModelPath));
         fileConfig.Write("/OCRModel/MmprojPath", wxString::FromUTF8(m_config.ocrMmprojPath));
         fileConfig.Write("/UI/Theme", wxString::FromUTF8(m_config.themeMode));
+        fileConfig.Write("/UI/Language", wxString::FromUTF8(m_config.uiLanguage));
         fileConfig.Write("/UI/AutoRead", m_config.autoRead);
         fileConfig.Write("/UI/SelectionAutoTranslate", m_config.selectionAutoTranslate);
         fileConfig.Write("/UI/BubbleFontSize", (long)m_config.bubbleFontSize);

@@ -1,4 +1,5 @@
 #include "AboutDialog.hpp"
+#include "core/I18n.hpp"
 #include "../../core/ModelPresets.hpp"
 #include "CustomButton.hpp"
 #include "core/AppVersion.hpp"
@@ -8,7 +9,7 @@
 namespace LinguaAlpaca::UI {
 
     AboutDialog::AboutDialog(wxWindow* parent, const wxString& version)
-        : wxDialog(parent, wxID_ANY, L"关于 LinguaAlpaca", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE),
+        : wxDialog(parent, wxID_ANY, TR("about.title"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE),
           m_version(version.IsEmpty() ? wxString::FromUTF8(GetAppVersion()) : version) {
         InitUI();
         Fit();
@@ -34,7 +35,7 @@ namespace LinguaAlpaca::UI {
 
         // 第一行：应用名称与版本徽标
         wxBoxSizer* nameRow = new wxBoxSizer(wxHORIZONTAL);
-        wxStaticText* nameText = new wxStaticText(this, wxID_ANY, L"LinguaAlpaca 灵驼译");
+        wxStaticText* nameText = new wxStaticText(this, wxID_ANY, TR("about.app_name"));
         nameText->SetFont(ThemeFont::GetFont(FontRole::SectionTitle));
         nameText->SetForegroundColour(palette.textPrimary);
 
@@ -46,7 +47,7 @@ namespace LinguaAlpaca::UI {
         nameRow->Add(versionBadge, 0, wxALIGN_CENTER_VERTICAL);
 
         // 第二行：口号
-        wxStaticText* sloganText = new wxStaticText(this, wxID_ANY, L"端侧多模态全能离线翻译助手");
+        wxStaticText* sloganText = new wxStaticText(this, wxID_ANY, TR("about.slogan"));
         sloganText->SetFont(ThemeFont::GetFont(FontRole::Control));
         sloganText->SetForegroundColour(palette.accentPrimary);
 
@@ -55,11 +56,11 @@ namespace LinguaAlpaca::UI {
 
         // 右侧：版本更新状态与手动检查按钮 (与左侧标题口号平齐，节省垂直高度)
         wxBoxSizer* updateRow = new wxBoxSizer(wxHORIZONTAL);
-        m_updateStatusText = new wxStaticText(this, wxID_ANY, L"正在检查新版本...");
+        m_updateStatusText = new wxStaticText(this, wxID_ANY, TR("about.checking_update"));
         m_updateStatusText->SetFont(ThemeFont::GetFont(FontRole::Caption));
         m_updateStatusText->SetForegroundColour(palette.textSecondary);
 
-        m_checkBtn = new CustomButton(this, wxID_ANY, L"检查更新", ButtonStyle::Secondary, wxDefaultPosition, dip(74, 24));
+        m_checkBtn = new CustomButton(this, wxID_ANY, TR("about.check_update_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(90, 24));
         m_checkBtn->SetFont(ThemeFont::GetFont(FontRole::Caption));
 
         updateRow->Add(m_updateStatusText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
@@ -80,11 +81,11 @@ namespace LinguaAlpaca::UI {
         wxBoxSizer* updateCardSizer = new wxBoxSizer(wxVERTICAL);
 
         wxBoxSizer* updateCardTopRow = new wxBoxSizer(wxHORIZONTAL);
-        m_updateCardTitle = new wxStaticText(m_updateCard, wxID_ANY, L"发现新版本！");
+        m_updateCardTitle = new wxStaticText(m_updateCard, wxID_ANY, TR("about.new_version_found"));
         m_updateCardTitle->SetFont(ThemeFont::GetFont(FontRole::Control, true));
         m_updateCardTitle->SetForegroundColour(palette.bannerText);
 
-        m_updateActionBtn = new CustomButton(m_updateCard, wxID_ANY, L"前往下载更新", ButtonStyle::Green, wxDefaultPosition, dip(120, 26));
+        m_updateActionBtn = new CustomButton(m_updateCard, wxID_ANY, TR("about.download_update_btn"), ButtonStyle::Green, wxDefaultPosition, dip(136, 26));
         m_updateActionBtn->SetFont(ThemeFont::GetFont(FontRole::Caption));
         m_updateActionBtn->SetIcon(SVG::DOWNLOAD, dip(14, 14), *wxWHITE);
 
@@ -111,18 +112,17 @@ namespace LinguaAlpaca::UI {
 
         wxBoxSizer* infoCardSizer = new wxBoxSizer(wxVERTICAL);
 
-        wxStaticText* introTitle = new wxStaticText(infoCard, wxID_ANY, L"核心特性");
+        wxStaticText* introTitle = new wxStaticText(infoCard, wxID_ANY, TR("about.core_features"));
         introTitle->SetFont(ThemeFont::GetFont(FontRole::Control, true));
         introTitle->SetForegroundColour(palette.textPrimary);
         infoCardSizer->Add(introTitle, 0, wxALL, 12_dip);
 
         const wxString features[] = {
-            L"• 100% 纯本地端侧离线计算：零数据上传云端，彻底杜绝数据与隐私泄露隐患。",
-            L"• 原生双 llama-server 并发：支持大模型机器翻译与 OCR 视觉多模态独立并行调度。",
-            L"• 前沿大模型深度适配：" + wxString::FromUTF8(ModelPresets::Translation::kFamilyName) +
-                L" 多语言翻译与 " + wxString::FromUTF8(ModelPresets::Ocr::kShortName) + L" 视觉图文提取。",
-            L"• StarDict 本地词典秒查：内置海量本地多词典高速索引，全局鼠标划词悬浮窗即划即译。",
-            L"• 现代高分屏弹性流式 UI，支持深色/浅色/跟随系统主题。"
+            TR("about.feature.1"),
+            TR("about.feature.2"),
+            TR_FMT("about.feature.3", ModelPresets::Translation::kFamilyName, ModelPresets::Ocr::kShortName),
+            TR("about.feature.4"),
+            TR("about.feature.5")
         };
 
         for (const auto& feat : features) {
@@ -138,7 +138,7 @@ namespace LinguaAlpaca::UI {
         mainSizer->AddSpacer(14_dip);
 
         // 3. 访问 GitHub 项目主页按钮 (居中)
-        CustomButton* githubBtn = new CustomButton(this, wxID_ANY, L"访问 GitHub 项目主页", ButtonStyle::Primary, wxDefaultPosition, dip(180, 36));
+        CustomButton* githubBtn = new CustomButton(this, wxID_ANY, TR("about.visit_github"), ButtonStyle::Primary, wxDefaultPosition, dip(200, 36));
         githubBtn->SetIcon(SVG::BROWSE, dip(14, 14), *wxWHITE);
 
         mainSizer->Add(githubBtn, 0, wxALIGN_CENTER);
@@ -146,7 +146,7 @@ namespace LinguaAlpaca::UI {
         mainSizer->AddSpacer(10_dip);
 
         // 4. 底部版权信息
-        wxStaticText* copyrightText = new wxStaticText(this, wxID_ANY, L"开源项目");
+        wxStaticText* copyrightText = new wxStaticText(this, wxID_ANY, TR("about.open_source"));
         copyrightText->SetFont(ThemeFont::GetFont(FontRole::Caption));
         copyrightText->SetForegroundColour(palette.textSecondary);
         mainSizer->Add(copyrightText, 0, wxALIGN_CENTER | wxBOTTOM, 14_dip);
@@ -162,9 +162,9 @@ namespace LinguaAlpaca::UI {
         if (!m_checkBtn || !m_updateStatusText) return;
 
         auto palette = ThemeColors::GetCurrentPalette();
-        m_updateStatusText->SetLabel(L"正在检查新版本...");
+        m_updateStatusText->SetLabel(TR("about.checking_update"));
         m_updateStatusText->SetForegroundColour(palette.textSecondary);
-        m_checkBtn->SetLabel(L"检查中...");
+        m_checkBtn->SetLabel(TR("about.checking_btn"));
         m_checkBtn->Enable(false);
         Layout();
 
@@ -175,9 +175,9 @@ namespace LinguaAlpaca::UI {
                 m_checkBtn->Enable(true);
 
                 if (!result.success) {
-                    m_updateStatusText->SetLabel(L"检查更新失败");
+                    m_updateStatusText->SetLabel(TR("about.check_failed"));
                     m_updateStatusText->SetForegroundColour(pal.textSecondary);
-                    m_checkBtn->SetLabel(L"重试");
+                    m_checkBtn->SetLabel(TR("common.retry"));
                     m_updateCard->Hide();
                     Fit();
                     Layout();
@@ -185,9 +185,9 @@ namespace LinguaAlpaca::UI {
                 }
 
                 if (!result.hasUpdate) {
-                    m_updateStatusText->SetLabel(L"✓ 当前已是最新版本");
+                    m_updateStatusText->SetLabel(TR("about.up_to_date"));
                     m_updateStatusText->SetForegroundColour(pal.accentGreen);
-                    m_checkBtn->SetLabel(L"重新检查");
+                    m_checkBtn->SetLabel(TR("about.recheck_btn"));
                     m_updateCard->Hide();
                     Fit();
                     Layout();
@@ -202,17 +202,17 @@ namespace LinguaAlpaca::UI {
                     m_releaseUrl = "https://github.com/lzqwebsoft/LinguaAlpaca/releases";
                 }
 
-                m_updateStatusText->SetLabel(L"✨ 发现新版本: v" + m_latestVersion);
+                m_updateStatusText->SetLabel(TR_FMT("about.new_version_status", m_latestVersion));
                 m_updateStatusText->SetForegroundColour(pal.accentPrimary);
-                m_checkBtn->SetLabel(L"重新检查");
+                m_checkBtn->SetLabel(TR("about.recheck_btn"));
 
                 // 更新 Banner 卡片内容
-                m_updateCardTitle->SetLabel(L"🎉 发现新版本 v" + m_latestVersion + L" 可供下载！");
+                m_updateCardTitle->SetLabel(TR_FMT("about.new_version_banner", m_latestVersion));
 
                 wxString notes = wxString::FromUTF8(result.releaseNotes);
                 notes.Trim(true).Trim(false);
                 if (notes.IsEmpty()) {
-                    notes = L"点击右侧按钮前往 GitHub Releases 页面获取最新安装包。";
+                    notes = TR("about.default_release_notes");
                 } else if (notes.Length() > 240) {
                     notes = notes.Left(237) + L"...";
                 }

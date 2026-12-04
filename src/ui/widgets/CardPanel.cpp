@@ -1,4 +1,5 @@
 #include "CardPanel.hpp"
+#include "core/I18n.hpp"
 #include "../theme/IconManager.hpp"
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
@@ -85,10 +86,28 @@ namespace LinguaAlpaca::UI {
 		Refresh();
 	}
 
+	void CardPanel::SetTitle(const wxString& title) {
+		m_title = title;
+		Refresh();
+	}
+
 	void CardPanel::AddToolIcon(int id, const char* svgContent,
 		const wxString& tooltip,
 		std::function<void()> onClick) {
 		m_tools.push_back({ id, svgContent, tooltip, onClick });
+		Refresh();
+	}
+
+	void CardPanel::SetToolIconTooltip(int id, const wxString& tooltip) {
+		for (auto& tool : m_tools) {
+			if (tool.id == id) {
+				tool.tooltip = tooltip;
+				break;
+			}
+		}
+	}
+
+	void CardPanel::ApplyLanguage() {
 		Refresh();
 	}
 
@@ -191,25 +210,79 @@ namespace LinguaAlpaca::UI {
 		gc->SetPen(gc->CreatePen(wxPen(borderColor, borderWidth)));
 		gc->DrawRoundedRectangle(1, 1, size.x - 2, size.y - 2, radius);
 
-		// 2. 绘制 Card Header Title
-		gc->SetFont(m_titleFont, m_isActiveBorder ? palette.accentPrimary : palette.textPrimary);
-		gc->DrawText(m_title, 16_dip, 12_dip);
+		// 2. 预先计算右侧 SVG 工具图标占据的左边界，防止与标题和 Tab 重叠
+		wxSize toolIconSz = dip(16, 16);
+		int toolsLeftX = size.x - 16_dip;
+		if (!m_tools.empty()) {
+			int toolsTotalW = static_cast<int>(m_tools.size()) * toolIconSz.x + static_cast<int>(m_tools.size() - 1) * 12_dip;
+			toolsLeftX = size.x - 24_dip - toolsTotalW;
+		}
 
+		// 3. 测量并布局标题与顶部视图切换 Tab 按钮（动态适配中英文宽度，杜绝碰撞溢出）
+		gc->SetFont(m_titleFont, m_isActiveBorder ? palette.accentPrimary : palette.textPrimary);
 		double tw = 0, th = 0;
 		gc->GetTextExtent(m_title, &tw, &th);
 
-		// 3. 绘制顶部视图切换 Tab 按钮
+		wxString rendLabel = TR("card.tab.rendered");
+		wxString srcLabel = TR("card.tab.source");
+		wxSize tabIconSz = dip(13, 13);
+		int tabH = 24_dip;
+		int tabY = 8_dip;
+		int tabGap = 6_dip;
+		int tabPadX = 9_dip;
+
+		int rendTabW = 0;
+		int srcTabW = 0;
+		double tabX = 0;
+		double titleMaxW = static_cast<double>(toolsLeftX - 16_dip - 12_dip);
+
 		if (m_isMarkdownEnabled) {
-			double tabX = 16_dip + tw + 16_dip;
-			int tabY = 8_dip;
-			int tabW = 68_dip;
-			int tabH = 24_dip;
+			gc->SetFont(m_tabFont, palette.textSecondary);
+			double rtw = 0, rth = 0, stw = 0, sth = 0;
+			gc->GetTextExtent(rendLabel, &rtw, &rth);
+			gc->GetTextExtent(srcLabel, &stw, &sth);
+
+			rendTabW = (std::max)(64_dip, static_cast<int>(std::ceil(tabIconSz.x + 4_dip + rtw + tabPadX * 2)));
+			srcTabW = (std::max)(64_dip, static_cast<int>(std::ceil(tabIconSz.x + 4_dip + stw + tabPadX * 2)));
+
+			int totalTabsW = rendTabW + tabGap + srcTabW;
+			int maxTabsRightX = toolsLeftX - 12_dip;
+			double desiredTabX = 16_dip + tw + 14_dip;
+
+			if (desiredTabX + totalTabsW > maxTabsRightX) {
+				tabX = (std::max)(static_cast<double>(16_dip), static_cast<double>(maxTabsRightX - totalTabsW));
+			} else {
+				tabX = desiredTabX;
+			}
+			titleMaxW = (std::max)(0.0, tabX - 16_dip - 10_dip);
+		}
+
+		// 绘制 Card Header Title（超出可用空间时自动省略号截断）
+		gc->SetFont(m_titleFont, m_isActiveBorder ? palette.accentPrimary : palette.textPrimary);
+		wxString displayTitle = m_title;
+		if (titleMaxW > 0.0 && tw > titleMaxW) {
+			double ellW = 0, ellH = 0;
+			gc->GetTextExtent(L"...", &ellW, &ellH);
+			while (displayTitle.Length() > 1) {
+				displayTitle.RemoveLast();
+				double curW = 0, curH = 0;
+				gc->GetTextExtent(displayTitle, &curW, &curH);
+				if (curW + ellW <= titleMaxW) {
+					break;
+				}
+			}
+			displayTitle += L"...";
+		}
+		if (titleMaxW > 12_dip) {
+			gc->DrawText(displayTitle, 16_dip, 12_dip);
+		}
+
+		// 绘制顶部视图切换 Tab 按钮
+		if (m_isMarkdownEnabled) {
 			double tabRadius = 5.0_dip;
 
-			m_renderedTabRect = wxRect(static_cast<int>(tabX), tabY, tabW, tabH);
-			m_sourceTabRect = wxRect(static_cast<int>(tabX + tabW + 6_dip), tabY, tabW, tabH);
-
-			wxSize tabIconSz = dip(13, 13);
+			m_renderedTabRect = wxRect(static_cast<int>(tabX), tabY, rendTabW, tabH);
+			m_sourceTabRect = wxRect(static_cast<int>(tabX + rendTabW + tabGap), tabY, srcTabW, tabH);
 
 			// 绘制 [排版] Tab
 			bool isRenderedActive = (m_currentMode == CardViewMode::Rendered);
@@ -222,14 +295,13 @@ namespace LinguaAlpaca::UI {
 			gc->DrawRoundedRectangle(m_renderedTabRect.x, m_renderedTabRect.y, m_renderedTabRect.width, m_renderedTabRect.height, tabRadius);
 
 			gc->SetFont(m_tabFont, rendText);
-			wxString rendLabel = L"排版";
 			double ltw = 0, lth = 0;
 			gc->GetTextExtent(rendLabel, &ltw, &lth);
 
 			wxBitmap rendBmp = IconManager::GetIconBitmap(this, SVG::LAYOUT, tabIconSz, rendText);
 
 			double totalRendW = tabIconSz.x + 4_dip + ltw;
-			double rendStartX = m_renderedTabRect.x + (tabW - totalRendW) / 2.0;
+			double rendStartX = m_renderedTabRect.x + (rendTabW - totalRendW) / 2.0;
 
 			if (rendBmp.IsOk()) {
 				gc->DrawBitmap(rendBmp, rendStartX, m_renderedTabRect.y + (tabH - tabIconSz.y) / 2.0, tabIconSz.x, tabIconSz.y);
@@ -247,13 +319,12 @@ namespace LinguaAlpaca::UI {
 			gc->DrawRoundedRectangle(m_sourceTabRect.x, m_sourceTabRect.y, m_sourceTabRect.width, m_sourceTabRect.height, tabRadius);
 
 			gc->SetFont(m_tabFont, srcText);
-			wxString srcLabel = L"源码";
 			gc->GetTextExtent(srcLabel, &ltw, &lth);
 
 			wxBitmap srcBmp = IconManager::GetIconBitmap(this, SVG::TEXT, tabIconSz, srcText);
 
 			double totalSrcW = tabIconSz.x + 4_dip + ltw;
-			double srcStartX = m_sourceTabRect.x + (tabW - totalSrcW) / 2.0;
+			double srcStartX = m_sourceTabRect.x + (srcTabW - totalSrcW) / 2.0;
 
 			if (srcBmp.IsOk()) {
 				gc->DrawBitmap(srcBmp, srcStartX, m_sourceTabRect.y + (tabH - tabIconSz.y) / 2.0, tabIconSz.x, tabIconSz.y);
@@ -266,7 +337,6 @@ namespace LinguaAlpaca::UI {
 
 		// 4. 绘制右侧 SVG 工具图标
 		int toolX = size.x - 24_dip;
-		wxSize toolIconSz = dip(16, 16);
 
 		for (int i = (int)m_tools.size() - 1; i >= 0; --i) {
 			toolX -= toolIconSz.x;
@@ -280,7 +350,7 @@ namespace LinguaAlpaca::UI {
 
 		// 5. 绘制 Footer 字符数统计
 		gc->SetFont(m_countFont, palette.textSecondary);
-		wxString countText = wxString::Format(L"%zu 字符", m_charCount);
+		wxString countText = TR_FMT("card.char_count", m_charCount);
 
 		double cw, ch;
 		gc->GetTextExtent(countText, &cw, &ch);

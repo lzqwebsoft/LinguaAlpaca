@@ -1,4 +1,5 @@
 #include "SettingsView.hpp"
+#include "core/I18n.hpp"
 #include "widgets/AboutDialog.hpp"
 #include "core/ClipboardHelper.hpp"
 #include "core/Downloader.hpp"
@@ -131,11 +132,11 @@ void SettingsView::InitUI() {
     m_headerTitleIcon = new wxStaticBitmap(m_topStickyPanel, wxID_ANY, titleBundle);
 
     wxBoxSizer* titleTextSizer = new wxBoxSizer(wxVERTICAL);
-    m_titleText = new wxStaticText(m_topStickyPanel, wxID_ANY, L"系统偏好设置");
+    m_titleText = new wxStaticText(m_topStickyPanel, wxID_ANY, TR("settings.title"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::SectionTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
-    m_subTitleText = new wxStaticText(m_topStickyPanel, wxID_ANY, L"管理离线模型、划词交互、词典与系统偏好");
+    m_subTitleText = new wxStaticText(m_topStickyPanel, wxID_ANY, TR("settings.subtitle"));
     m_subTitleText->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_subTitleText->SetForegroundColour(palette.textSecondary);
 
@@ -147,7 +148,12 @@ void SettingsView::InitUI() {
     topStickySizer->Add(titleRowSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, Layout::PagePadding());
 
     // 吸顶 Segmented Bar 分段胶囊选项卡
-    std::vector<SegmentItem> segmentItems = {{0, L"模型服务", SVG::MODEL_LOAD}, {1, L"划词翻译", SVG::TRANSLATE}, {2, L"本地词典", SVG::DICTIONARY}, {3, L"常规偏好", SVG::SETTINGS}};
+    std::vector<SegmentItem> segmentItems = {
+        {0, TR("settings.tab.models"), SVG::MODEL_LOAD},
+        {1, TR("settings.tab.selection"), SVG::TRANSLATE},
+        {2, TR("settings.tab.dict"), SVG::DICTIONARY},
+        {3, TR("settings.tab.general"), SVG::SETTINGS}
+    };
     m_segmentedBar = new SegmentedBar(m_topStickyPanel, segmentItems, [this](int index) { OnSegmentChanged(index); });
     topStickySizer->Add(m_segmentedBar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, Layout::ContentPadding());
     m_topStickyPanel->SetSizer(topStickySizer);
@@ -184,7 +190,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle cardTitleBundle = IconManager::GetIconBundle(SVG::MODEL_LOAD, wxSize(18, 18), palette.accentPrimary);
     m_modelCardIcon = new wxStaticBitmap(m_modelCard, wxID_ANY, cardTitleBundle);
 
-    m_modelCardTitle = new wxStaticText(m_modelCard, wxID_ANY, L"翻译模型 (Text Translation Model)");
+    m_modelCardTitle = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.trans.title"));
     m_modelCardTitle->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_modelCardTitle->SetForegroundColour(palette.textPrimary);
 
@@ -199,17 +205,17 @@ void SettingsView::InitUI() {
 
     // 模型文件路径选择行 (统一 90_dip 标签对齐)
     wxBoxSizer* pathSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_modelPathLabel = new wxStaticText(m_modelCard, wxID_ANY, L"模型文件", wxDefaultPosition, dip(90, -1));
+    m_modelPathLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.trans.file_label"), wxDefaultPosition, dip(90, -1));
     m_modelPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelPathLabel->SetForegroundColour(palette.textPrimary);
 
-    m_modelPathCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"", L"选择 GGUF 模型文件路径", wxDefaultPosition, wxSize(-1, 38_dip));
+    m_modelPathCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"", TR("settings.trans.file_placeholder"), wxDefaultPosition, wxSize(-1, 38_dip));
     m_modelPathCtrl->SetPrefixIcon(SVG::MODEL_LOAD, dip(16, 16));
 
-    m_browseBtn = new CustomButton(m_modelCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
+    m_browseBtn = new CustomButton(m_modelCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
     m_browseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
 
-    m_openDirBtn = new CustomButton(m_modelCard, wxID_ANY, L"打开模型目录", ButtonStyle::Secondary, wxDefaultPosition, dip(135, 38));
+    m_openDirBtn = new CustomButton(m_modelCard, wxID_ANY, TR("settings.open_model_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(145, 38));
     m_openDirBtn->SetIcon(SVG::FOLDER_OPEN, dip(16, 16));
 
     pathSizer->Add(m_modelPathLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -221,18 +227,18 @@ void SettingsView::InitUI() {
     // 运行参数设置行
     wxBoxSizer* modelParamSizer = new wxBoxSizer(wxHORIZONTAL);
 
-    m_modelGpuLabel = new wxStaticText(m_modelCard, wxID_ANY, L"计算加速", wxDefaultPosition, dip(90, -1));
+    m_modelGpuLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.compute_accel"), wxDefaultPosition, dip(90, -1));
     m_modelGpuLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelGpuLabel->SetForegroundColour(palette.textPrimary);
 
     wxArrayString gpuModes;
-    gpuModes.Add(L"GPU 硬件加速 (-ngl 99)");
-    gpuModes.Add(L"纯 CPU 计算模式 (-ngl 0)");
-    gpuModes.Add(L"自定义 GPU 层数");
-    m_modelGpuModeChoice = new CustomChoice(m_modelCard, wxID_ANY, wxDefaultPosition, dip(180, 34), gpuModes);
+    gpuModes.Add(TR("settings.gpu.accel"));
+    gpuModes.Add(TR("settings.gpu.cpu_only"));
+    gpuModes.Add(TR("settings.gpu.custom"));
+    m_modelGpuModeChoice = new CustomChoice(m_modelCard, wxID_ANY, wxDefaultPosition, dip(195, 34), gpuModes);
     m_modelGpuModeChoice->SetSelection(0);
 
-    m_modelNglLabel = new wxStaticText(m_modelCard, wxID_ANY, L"-ngl 层数");
+    m_modelNglLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.ngl_layers"));
     m_modelNglLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelNglLabel->SetForegroundColour(palette.textPrimary);
     m_modelNglLabel->Show(false);
@@ -240,32 +246,32 @@ void SettingsView::InitUI() {
     m_modelNglCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"99", L"99", wxDefaultPosition, dip(70, 34));
     m_modelNglCtrl->Show(false);
 
-    m_modelPortLabel = new wxStaticText(m_modelCard, wxID_ANY, L"端口");
+    m_modelPortLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.port"));
     m_modelPortLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelPortLabel->SetForegroundColour(palette.textPrimary);
 
-    m_modelPortCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"0", L"0(自动)", wxDefaultPosition, dip(80, 34));
+    m_modelPortCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"0", TR("settings.port_auto_hint"), wxDefaultPosition, dip(80, 34));
 
-    m_modelCtxLabel = new wxStaticText(m_modelCard, wxID_ANY, L"上下文");
+    m_modelCtxLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.context"));
     m_modelCtxLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelCtxLabel->SetForegroundColour(palette.textPrimary);
 
     m_modelCtxCtrl = new CustomInputBox(m_modelCard, wxID_ANY, L"2048", L"2048", wxDefaultPosition, dip(80, 34));
 
-    m_modelParallelLabel = new wxStaticText(m_modelCard, wxID_ANY, L"翻译并发", wxDefaultPosition, dip(90, -1));
+    m_modelParallelLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.trans.parallel_label"), wxDefaultPosition, dip(90, -1));
     m_modelParallelLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modelParallelLabel->SetForegroundColour(palette.textPrimary);
 
     wxArrayString transParallelModes;
-    transParallelModes.Add(L"1 - 串行（省显存）");
-    transParallelModes.Add(L"2 - 并行 x2");
-    transParallelModes.Add(L"3 - 并行 x3");
-    transParallelModes.Add(L"4 - 并行 x4");
-    m_modelParallelChoice = new CustomChoice(m_modelCard, wxID_ANY, wxDefaultPosition, dip(150, 34), transParallelModes);
+    transParallelModes.Add(TR("settings.trans.parallel.1"));
+    transParallelModes.Add(TR("settings.trans.parallel.2"));
+    transParallelModes.Add(TR("settings.trans.parallel.3"));
+    transParallelModes.Add(TR("settings.trans.parallel.4"));
+    m_modelParallelChoice = new CustomChoice(m_modelCard, wxID_ANY, wxDefaultPosition, dip(170, 34), transParallelModes);
     m_modelParallelChoice->SetSelection(0);
-    m_modelParallelChoice->SetToolTip(L"文档双语翻译时并发提交的元素数量：数值越大速度越快，但每槽可用上下文越小。\n建议与翻译服务并发槽位数保持一致（默认 1 为串行）。");
+    m_modelParallelChoice->SetToolTip(TR("settings.trans.parallel_tip"));
 
-    m_modelParallelHint = new wxStaticText(m_modelCard, wxID_ANY, L"（文档翻译并行度，越大越快；修改后需重启翻译服务生效）");
+    m_modelParallelHint = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.trans.parallel_hint"));
     m_modelParallelHint->SetFont(ThemeFont::GetFont(FontRole::Caption));
     m_modelParallelHint->SetForegroundColour(palette.textSecondary);
 
@@ -295,18 +301,18 @@ void SettingsView::InitUI() {
     wxBoxSizer* apiPanelSizer = new wxBoxSizer(wxHORIZONTAL);
     wxBoxSizer* apiTextSizer = new wxBoxSizer(wxVERTICAL);
 
-    m_modelApiStatusText = new wxStaticText(m_modelApiPanel, wxID_ANY, L"● 服务状态: 离线 (未启动)");
+    m_modelApiStatusText = new wxStaticText(m_modelApiPanel, wxID_ANY, TR("settings.api.offline"));
     m_modelApiStatusText->SetFont(ThemeFont::GetFont(FontRole::Control, true));
     m_modelApiStatusText->SetForegroundColour(palette.textSecondary);
 
-    m_modelApiUrlText = new wxStaticText(m_modelApiPanel, wxID_ANY, L"OpenAI 兼容 API 接口: 待启动后分配");
+    m_modelApiUrlText = new wxStaticText(m_modelApiPanel, wxID_ANY, TR("settings.api.url_pending"));
     m_modelApiUrlText->SetFont(ThemeFont::GetMonoFont(FontRole::Control));
     m_modelApiUrlText->SetForegroundColour(palette.textSecondary);
 
     apiTextSizer->Add(m_modelApiStatusText, 0, wxBOTTOM, 3_dip);
     apiTextSizer->Add(m_modelApiUrlText, 0);
 
-    m_modelCopyApiBtn = new CustomButton(m_modelApiPanel, wxID_ANY, L"复制 API 地址", ButtonStyle::Secondary, wxDefaultPosition, dip(120, 32));
+    m_modelCopyApiBtn = new CustomButton(m_modelApiPanel, wxID_ANY, TR("settings.api.copy_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(132, 32));
     m_modelCopyApiBtn->SetIcon(SVG::COPY, dip(14, 14));
 
     apiPanelSizer->Add(apiTextSizer, 1, wxALIGN_CENTER_VERTICAL | wxALL, 10_dip);
@@ -317,16 +323,16 @@ void SettingsView::InitUI() {
 
     // 操作按钮 (`保存配置` / `启动/重启服务` / `停止服务` / `测试推理`)
     wxBoxSizer* actionSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_saveBtn = new CustomButton(m_modelCard, wxID_ANY, L"保存配置", ButtonStyle::Primary, wxDefaultPosition, dip(115, 38));
+    m_saveBtn = new CustomButton(m_modelCard, wxID_ANY, TR("settings.save_config"), ButtonStyle::Primary, wxDefaultPosition, dip(122, 38));
     m_saveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
 
-    m_startBtn = new CustomButton(m_modelCard, wxID_ANY, L"启动 / 重启服务", ButtonStyle::Secondary, wxDefaultPosition, dip(140, 38));
+    m_startBtn = new CustomButton(m_modelCard, wxID_ANY, TR("settings.start_restart"), ButtonStyle::Secondary, wxDefaultPosition, dip(152, 38));
     m_startBtn->SetIcon(SVG::START, dip(15, 15));
 
-    m_stopBtn = new CustomButton(m_modelCard, wxID_ANY, L"停止服务", ButtonStyle::Danger, wxDefaultPosition, dip(115, 38));
+    m_stopBtn = new CustomButton(m_modelCard, wxID_ANY, TR("settings.stop_service"), ButtonStyle::Danger, wxDefaultPosition, dip(122, 38));
     m_stopBtn->SetIcon(SVG::STOP, dip(15, 15), *wxWHITE);
 
-    m_testBtn = new CustomButton(m_modelCard, wxID_ANY, L"测试推理", ButtonStyle::Secondary, wxDefaultPosition, dip(115, 38));
+    m_testBtn = new CustomButton(m_modelCard, wxID_ANY, TR("settings.test_inference"), ButtonStyle::Secondary, wxDefaultPosition, dip(128, 38));
     m_testBtn->SetIcon(SVG::TEST, dip(15, 15));
 
     actionSizer->Add(m_saveBtn, 0, wxRIGHT, 10_dip);
@@ -340,9 +346,10 @@ void SettingsView::InitUI() {
     wxBitmapBundle modelInfoBundle = IconManager::GetIconBundle(SVG::INFO, wxSize(15, 15), palette.accentPrimary);
     m_modelInfoIcon = new wxStaticBitmap(m_modelCard, wxID_ANY, modelInfoBundle);
 
-    wxStaticText* modelFooterLabel = new wxStaticText(m_modelCard, wxID_ANY, L"模型下载：");
+    wxStaticText* modelFooterLabel = new wxStaticText(m_modelCard, wxID_ANY, TR("settings.model_download_label"));
     modelFooterLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     modelFooterLabel->SetForegroundColour(palette.textSecondary);
+    m_i18n.BindLabel(modelFooterLabel, "settings.model_download_label");
 
     m_transModelLink = new wxHyperlinkCtrl(m_modelCard, wxID_ANY,
                                            wxString::FromUTF8(ModelPresets::Translation::kLinkLabel),
@@ -374,7 +381,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle ocrTitleBundle = IconManager::GetIconBundle(SVG::OCR, wxSize(18, 18), palette.accentPrimary);
     m_ocrTitleIcon = new wxStaticBitmap(m_ocrCard, wxID_ANY, ocrTitleBundle);
 
-    m_ocrTitleText = new wxStaticText(m_ocrCard, wxID_ANY, L"OCR 视觉识别模型 (Vision OCR Model)");
+    m_ocrTitleText = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.ocr.title"));
     m_ocrTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_ocrTitleText->SetForegroundColour(palette.textPrimary);
 
@@ -389,14 +396,14 @@ void SettingsView::InitUI() {
 
     // Row 1: 主模型文件路径选择
     wxBoxSizer* ocrMainRow = new wxBoxSizer(wxHORIZONTAL);
-    m_ocrMainLabel = new wxStaticText(m_ocrCard, wxID_ANY, L"主模型", wxDefaultPosition, dip(90, -1));
+    m_ocrMainLabel = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.ocr.main_label"), wxDefaultPosition, dip(90, -1));
     m_ocrMainLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrMainLabel->SetForegroundColour(palette.textPrimary);
 
-    m_ocrModelPathCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"", L"选择 OCR 主模型文件路径", wxDefaultPosition, wxSize(-1, 38_dip));
+    m_ocrModelPathCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"", TR("settings.ocr.main_placeholder"), wxDefaultPosition, wxSize(-1, 38_dip));
     m_ocrModelPathCtrl->SetPrefixIcon(SVG::OCR, dip(16, 16));
 
-    m_ocrBrowseBtn = new CustomButton(m_ocrCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
+    m_ocrBrowseBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
     m_ocrBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
 
     ocrMainRow->Add(m_ocrMainLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -411,10 +418,10 @@ void SettingsView::InitUI() {
     m_ocrMmprojLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrMmprojLabel->SetForegroundColour(palette.textPrimary);
 
-    m_ocrMmprojPathCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"", L"选择 mmproj 视觉投影器文件路径", wxDefaultPosition, wxSize(-1, 38_dip));
+    m_ocrMmprojPathCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"", TR("settings.ocr.mmproj_placeholder"), wxDefaultPosition, wxSize(-1, 38_dip));
     m_ocrMmprojPathCtrl->SetPrefixIcon(SVG::INFO, dip(16, 16));
 
-    m_ocrMmprojBrowseBtn = new CustomButton(m_ocrCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
+    m_ocrMmprojBrowseBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
     m_ocrMmprojBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
 
     ocrMmprojRow->Add(m_ocrMmprojLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -426,18 +433,18 @@ void SettingsView::InitUI() {
     // OCR 运行参数设置行
     wxBoxSizer* ocrParamSizer = new wxBoxSizer(wxHORIZONTAL);
 
-    m_ocrGpuLabel = new wxStaticText(m_ocrCard, wxID_ANY, L"计算加速", wxDefaultPosition, dip(90, -1));
+    m_ocrGpuLabel = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.compute_accel"), wxDefaultPosition, dip(90, -1));
     m_ocrGpuLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrGpuLabel->SetForegroundColour(palette.textPrimary);
 
     wxArrayString ocrGpuModes;
-    ocrGpuModes.Add(L"纯 CPU 计算模式 (-ngl 0, 推荐)");
-    ocrGpuModes.Add(L"GPU 硬件加速 (-ngl 99)");
-    ocrGpuModes.Add(L"自定义 GPU 层数");
-    m_ocrGpuModeChoice = new CustomChoice(m_ocrCard, wxID_ANY, wxDefaultPosition, dip(210, 34), ocrGpuModes);
+    ocrGpuModes.Add(TR("settings.ocr.gpu.cpu_recommended"));
+    ocrGpuModes.Add(TR("settings.gpu.accel"));
+    ocrGpuModes.Add(TR("settings.gpu.custom"));
+    m_ocrGpuModeChoice = new CustomChoice(m_ocrCard, wxID_ANY, wxDefaultPosition, dip(230, 34), ocrGpuModes);
     m_ocrGpuModeChoice->SetSelection(0);
 
-    m_ocrNglLabel = new wxStaticText(m_ocrCard, wxID_ANY, L"-ngl 层数");
+    m_ocrNglLabel = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.ngl_layers"));
     m_ocrNglLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrNglLabel->SetForegroundColour(palette.textPrimary);
     m_ocrNglLabel->Show(false);
@@ -445,13 +452,13 @@ void SettingsView::InitUI() {
     m_ocrNglCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"0", L"0", wxDefaultPosition, dip(70, 34));
     m_ocrNglCtrl->Show(false);
 
-    m_ocrPortLabel = new wxStaticText(m_ocrCard, wxID_ANY, L"端口");
+    m_ocrPortLabel = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.port"));
     m_ocrPortLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrPortLabel->SetForegroundColour(palette.textPrimary);
 
-    m_ocrPortCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"0", L"0(自动)", wxDefaultPosition, dip(80, 34));
+    m_ocrPortCtrl = new CustomInputBox(m_ocrCard, wxID_ANY, L"0", TR("settings.port_auto_hint"), wxDefaultPosition, dip(80, 34));
 
-    m_ocrCtxLabel = new wxStaticText(m_ocrCard, wxID_ANY, L"上下文");
+    m_ocrCtxLabel = new wxStaticText(m_ocrCard, wxID_ANY, TR("settings.context"));
     m_ocrCtxLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrCtxLabel->SetForegroundColour(palette.textPrimary);
 
@@ -469,7 +476,7 @@ void SettingsView::InitUI() {
     ocrCardSizer->Add(ocrParamSizer, 0, wxEXPAND | wxBOTTOM, 10_dip);
 
     // mmproj GPU 加速开关
-    m_ocrMmprojOffloadCheck = new CustomButton(m_ocrCard, wxID_ANY, L"启用 mmproj 视觉投影器 GPU 硬件加速（显存 < 8GB 建议取消勾选，使用 CPU 运行）", ButtonStyle::CheckBox);
+    m_ocrMmprojOffloadCheck = new CustomButton(m_ocrCard, wxID_ANY, TR("settings.ocr.mmproj_offload"), ButtonStyle::CheckBox);
     m_ocrMmprojOffloadCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrMmprojOffloadCheck->SetForegroundColour(palette.textPrimary);
     ocrCardSizer->Add(m_ocrMmprojOffloadCheck, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12_dip);
@@ -482,18 +489,18 @@ void SettingsView::InitUI() {
     wxBoxSizer* ocrApiPanelSizer = new wxBoxSizer(wxHORIZONTAL);
     wxBoxSizer* ocrApiTextSizer = new wxBoxSizer(wxVERTICAL);
 
-    m_ocrApiStatusText = new wxStaticText(m_ocrApiPanel, wxID_ANY, L"● 服务状态: 离线 (未启动)");
+    m_ocrApiStatusText = new wxStaticText(m_ocrApiPanel, wxID_ANY, TR("settings.api.offline"));
     m_ocrApiStatusText->SetFont(ThemeFont::GetFont(FontRole::Control, true));
     m_ocrApiStatusText->SetForegroundColour(palette.textSecondary);
 
-    m_ocrApiUrlText = new wxStaticText(m_ocrApiPanel, wxID_ANY, L"OpenAI 兼容 API 接口: 待启动后分配");
+    m_ocrApiUrlText = new wxStaticText(m_ocrApiPanel, wxID_ANY, TR("settings.api.url_pending"));
     m_ocrApiUrlText->SetFont(ThemeFont::GetMonoFont(FontRole::Control));
     m_ocrApiUrlText->SetForegroundColour(palette.textSecondary);
 
     ocrApiTextSizer->Add(m_ocrApiStatusText, 0, wxBOTTOM, 3_dip);
     ocrApiTextSizer->Add(m_ocrApiUrlText, 0);
 
-    m_ocrCopyApiBtn = new CustomButton(m_ocrApiPanel, wxID_ANY, L"复制 API 地址", ButtonStyle::Secondary, wxDefaultPosition, dip(120, 32));
+    m_ocrCopyApiBtn = new CustomButton(m_ocrApiPanel, wxID_ANY, TR("settings.api.copy_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(132, 32));
     m_ocrCopyApiBtn->SetIcon(SVG::COPY, dip(14, 14));
 
     ocrApiPanelSizer->Add(ocrApiTextSizer, 1, wxALIGN_CENTER_VERTICAL | wxALL, 10_dip);
@@ -504,16 +511,16 @@ void SettingsView::InitUI() {
 
     // OCR 操作按钮 (`保存配置` / `启动/重启服务` / `停止服务` / `测试模型`)
     wxBoxSizer* ocrActionSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_ocrSaveBtn = new CustomButton(m_ocrCard, wxID_ANY, L"保存配置", ButtonStyle::Primary, wxDefaultPosition, dip(115, 38));
+    m_ocrSaveBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("settings.save_config"), ButtonStyle::Primary, wxDefaultPosition, dip(122, 38));
     m_ocrSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
 
-    m_ocrStartBtn = new CustomButton(m_ocrCard, wxID_ANY, L"启动 / 重启服务", ButtonStyle::Secondary, wxDefaultPosition, dip(140, 38));
+    m_ocrStartBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("settings.start_restart"), ButtonStyle::Secondary, wxDefaultPosition, dip(152, 38));
     m_ocrStartBtn->SetIcon(SVG::START, dip(15, 15));
 
-    m_ocrStopBtn = new CustomButton(m_ocrCard, wxID_ANY, L"停止服务", ButtonStyle::Danger, wxDefaultPosition, dip(115, 38));
+    m_ocrStopBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("settings.stop_service"), ButtonStyle::Danger, wxDefaultPosition, dip(122, 38));
     m_ocrStopBtn->SetIcon(SVG::STOP, dip(15, 15), *wxWHITE);
 
-    m_ocrTestBtn = new CustomButton(m_ocrCard, wxID_ANY, L"测试模型", ButtonStyle::Secondary, wxDefaultPosition, dip(115, 38));
+    m_ocrTestBtn = new CustomButton(m_ocrCard, wxID_ANY, TR("settings.test_model"), ButtonStyle::Secondary, wxDefaultPosition, dip(122, 38));
     m_ocrTestBtn->SetIcon(SVG::TEST, dip(15, 15));
 
     ocrActionSizer->Add(m_ocrSaveBtn, 0, wxRIGHT, 10_dip);
@@ -530,13 +537,14 @@ void SettingsView::InitUI() {
     wxBitmapBundle infoBundle = IconManager::GetIconBundle(SVG::INFO, wxSize(15, 15), palette.accentPrimary);
     m_ocrInfoIcon = new wxStaticBitmap(m_ocrFooterPanel, wxID_ANY, infoBundle);
 
-    m_ocrFooterText = new wxStaticText(m_ocrFooterPanel, wxID_ANY, L"提示: 视觉模型需配合 mmproj 使用 (<= 8GB 显存建议 CPU 模式)。");
+    m_ocrFooterText = new wxStaticText(m_ocrFooterPanel, wxID_ANY, TR("settings.ocr.footer_tip"));
     m_ocrFooterText->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrFooterText->SetForegroundColour(palette.textSecondary);
 
-    wxStaticText* ocrLinkSep = new wxStaticText(m_ocrFooterPanel, wxID_ANY, L"  |  模型下载：");
+    wxStaticText* ocrLinkSep = new wxStaticText(m_ocrFooterPanel, wxID_ANY, TR("settings.model_download_sep"));
     ocrLinkSep->SetFont(ThemeFont::GetFont(FontRole::Control));
     ocrLinkSep->SetForegroundColour(palette.textSecondary);
+    m_i18n.BindLabel(ocrLinkSep, "settings.model_download_sep");
 
     m_ocrModelLink = new wxHyperlinkCtrl(m_ocrFooterPanel, wxID_ANY,
                                          wxString::FromUTF8(ModelPresets::Ocr::kLinkLabel),
@@ -570,7 +578,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle layoutTitleBundle = IconManager::GetIconBundle(SVG::LAYOUT, wxSize(18, 18), palette.accentPrimary);
     m_layoutTitleIcon = new wxStaticBitmap(m_layoutCard, wxID_ANY, layoutTitleBundle);
 
-    m_layoutTitleText = new wxStaticText(m_layoutCard, wxID_ANY, L"文档版面分析模型 (Document Layout Analysis Model)");
+    m_layoutTitleText = new wxStaticText(m_layoutCard, wxID_ANY, TR("settings.layout.title"));
     m_layoutTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_layoutTitleText->SetForegroundColour(palette.textPrimary);
 
@@ -585,19 +593,19 @@ void SettingsView::InitUI() {
 
     // 模型文件路径选择行 (统一 90_dip 标签对齐)
     wxBoxSizer* layoutPathSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_layoutPathLabel = new wxStaticText(m_layoutCard, wxID_ANY, L"ONNX 模型", wxDefaultPosition, dip(90, -1));
+    m_layoutPathLabel = new wxStaticText(m_layoutCard, wxID_ANY, TR("settings.layout.onnx_label"), wxDefaultPosition, dip(90, -1));
     m_layoutPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_layoutPathLabel->SetForegroundColour(palette.textPrimary);
 
     m_layoutPathCtrl = new CustomInputBox(m_layoutCard, wxID_ANY, L"",
-                                          wxString::FromUTF8(ModelPresets::DocLayout::kPathPlaceholder),
+                                          TR("settings.layout.path_placeholder"),
                                           wxDefaultPosition, dip(-1, 38));
     m_layoutPathCtrl->SetPrefixIcon(SVG::LAYOUT, dip(16, 16));
 
-    m_layoutBrowseBtn = new CustomButton(m_layoutCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
+    m_layoutBrowseBtn = new CustomButton(m_layoutCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
     m_layoutBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
 
-    m_layoutOpenDirBtn = new CustomButton(m_layoutCard, wxID_ANY, L"打开模型目录", ButtonStyle::Secondary, wxDefaultPosition, dip(135, 38));
+    m_layoutOpenDirBtn = new CustomButton(m_layoutCard, wxID_ANY, TR("settings.open_model_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(145, 38));
     m_layoutOpenDirBtn->SetIcon(SVG::FOLDER_OPEN, dip(16, 16));
 
     layoutPathSizer->Add(m_layoutPathLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -608,20 +616,20 @@ void SettingsView::InitUI() {
 
     // 运行参数设置行
     wxBoxSizer* layoutParamSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_layoutProviderLabel = new wxStaticText(m_layoutCard, wxID_ANY, L"计算加速", wxDefaultPosition, dip(90, -1));
+    m_layoutProviderLabel = new wxStaticText(m_layoutCard, wxID_ANY, TR("settings.compute_accel"), wxDefaultPosition, dip(90, -1));
     m_layoutProviderLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_layoutProviderLabel->SetForegroundColour(palette.textPrimary);
 
     wxArrayString providerModes;
-    providerModes.Add(L"CPU 高效多线程模式 (默认推荐)");
+    providerModes.Add(TR("settings.layout.provider.cpu"));
 #if defined(_WIN32)
-    providerModes.Add(L"DirectML 显卡硬件加速 (DirectX12)");
+    providerModes.Add(TR("settings.layout.provider.directml"));
 #elif defined(__APPLE__)
-    providerModes.Add(L"CoreML 硬件加速 (Apple Silicon)");
+    providerModes.Add(TR("settings.layout.provider.coreml"));
 #else
-    providerModes.Add(L"硬件加速模式");
+    providerModes.Add(TR("settings.layout.provider.hw"));
 #endif
-    m_layoutProviderChoice = new CustomChoice(m_layoutCard, wxID_ANY, wxDefaultPosition, dip(250, 34), providerModes);
+    m_layoutProviderChoice = new CustomChoice(m_layoutCard, wxID_ANY, wxDefaultPosition, dip(270, 34), providerModes);
     m_layoutProviderChoice->SetSelection(0);
 
     layoutParamSizer->Add(m_layoutProviderLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -630,10 +638,10 @@ void SettingsView::InitUI() {
 
     // 操作按钮 (保存配置 / 测试加载)
     wxBoxSizer* layoutActionSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_layoutSaveBtn = new CustomButton(m_layoutCard, wxID_ANY, L"保存版面配置", ButtonStyle::Primary, wxDefaultPosition, dip(140, 38));
+    m_layoutSaveBtn = new CustomButton(m_layoutCard, wxID_ANY, TR("settings.layout.save_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(156, 38));
     m_layoutSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
 
-    m_layoutTestBtn = new CustomButton(m_layoutCard, wxID_ANY, L"测试模型加载", ButtonStyle::Secondary, wxDefaultPosition, dip(140, 38));
+    m_layoutTestBtn = new CustomButton(m_layoutCard, wxID_ANY, TR("settings.layout.test_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(156, 38));
     m_layoutTestBtn->SetIcon(SVG::TEST, dip(15, 15));
 
     layoutActionSizer->Add(m_layoutSaveBtn, 0, wxRIGHT, 10_dip);
@@ -648,13 +656,14 @@ void SettingsView::InitUI() {
     wxBitmapBundle layoutInfoBundle = IconManager::GetIconBundle(SVG::INFO, wxSize(15, 15), palette.accentPrimary);
     m_layoutInfoIcon = new wxStaticBitmap(m_layoutFooterPanel, wxID_ANY, layoutInfoBundle);
 
-    m_layoutFooterText = new wxStaticText(m_layoutFooterPanel, wxID_ANY, L"说明: 由 ONNX Runtime 原生驱动，负责解析文档元素 (文本/表格/公式) 及拓扑阅读顺序。");
+    m_layoutFooterText = new wxStaticText(m_layoutFooterPanel, wxID_ANY, TR("settings.layout.footer_tip"));
     m_layoutFooterText->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_layoutFooterText->SetForegroundColour(palette.textSecondary);
 
-    wxStaticText* layoutLinkSep = new wxStaticText(m_layoutFooterPanel, wxID_ANY, L"  |  模型下载：");
+    wxStaticText* layoutLinkSep = new wxStaticText(m_layoutFooterPanel, wxID_ANY, TR("settings.model_download_sep"));
     layoutLinkSep->SetFont(ThemeFont::GetFont(FontRole::Control));
     layoutLinkSep->SetForegroundColour(palette.textSecondary);
+    m_i18n.BindLabel(layoutLinkSep, "settings.model_download_sep");
 
     m_layoutModelLink = new wxHyperlinkCtrl(m_layoutFooterPanel, wxID_ANY,
                                             wxString::FromUTF8(ModelPresets::DocLayout::kLinkLabel),
@@ -687,7 +696,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle selBundle = IconManager::GetIconBundle(SVG::TRANSLATE, wxSize(18, 18), palette.accentPrimary);
     m_selectionTitleIcon = new wxStaticBitmap(m_selectionCard, wxID_ANY, selBundle);
 
-    m_selectionTitleText = new wxStaticText(m_selectionCard, wxID_ANY, L"全局划词翻译设置");
+    m_selectionTitleText = new wxStaticText(m_selectionCard, wxID_ANY, TR("settings.selection.title"));
     m_selectionTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_selectionTitleText->SetForegroundColour(palette.textPrimary);
 
@@ -696,32 +705,32 @@ void SettingsView::InitUI() {
     selSizer->Add(selTitleSizer, 0, wxALL, 16_dip);
 
     // 1. 启用开关
-    m_selectionEnableCheck = new CustomButton(m_selectionCard, wxID_ANY, L"启用全局划词翻译（选中文本后在光标旁显示悬浮按钮）", ButtonStyle::CheckBox);
+    m_selectionEnableCheck = new CustomButton(m_selectionCard, wxID_ANY, TR("settings.selection.enable"), ButtonStyle::CheckBox);
     m_selectionEnableCheck->SetFont(ThemeFont::GetFont(FontRole::Body, true));
     m_selectionEnableCheck->SetForegroundColour(palette.textPrimary);
     selSizer->Add(m_selectionEnableCheck, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 2. 触发模式选择
     wxArrayString modes;
-    modes.Add(L"① 鼠标直接划词（拖拽选中文本后自动检测）");
-    modes.Add(L"② 划词 + 辅助按键（按住辅助按键划词触发）");
-    modes.Add(L"③ 双击划词 / 三击划段（双击选词或三击选段触发）");
-    m_selectionModeRadio = new LeftAlignedRadioBox(m_selectionCard, wxID_ANY, L"划词触发模式", wxDefaultPosition, wxDefaultSize, modes, 1, wxRA_SPECIFY_COLS);
+    modes.Add(TR("settings.selection.mode.direct"));
+    modes.Add(TR("settings.selection.mode.modifier"));
+    modes.Add(TR("settings.selection.mode.click"));
+    m_selectionModeRadio = new LeftAlignedRadioBox(m_selectionCard, wxID_ANY, TR("settings.selection.mode_title"), wxDefaultPosition, wxDefaultSize, modes, 1, wxRA_SPECIFY_COLS);
     m_selectionModeRadio->SetFont(ThemeFont::GetFont(FontRole::Control));
     PlatformThemeHelper::ApplyControlTheme(m_selectionModeRadio, palette);
     selSizer->Add(m_selectionModeRadio, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 3. 辅助按键选择
     wxBoxSizer* modKeySizer = new wxBoxSizer(wxHORIZONTAL);
-    m_modifierKeyLabel = new wxStaticText(m_selectionCard, wxID_ANY, L"辅助触发按键");
+    m_modifierKeyLabel = new wxStaticText(m_selectionCard, wxID_ANY, TR("settings.selection.modifier_label"));
     m_modifierKeyLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_modifierKeyLabel->SetForegroundColour(palette.textPrimary);
 
     wxArrayString keys;
-    keys.Add(L"Ctrl 键 (推荐)");
-    keys.Add(L"Alt 键");
-    keys.Add(L"Shift 键");
-    m_modifierKeyChoice = new CustomChoice(m_selectionCard, wxID_ANY, wxDefaultPosition, dip(150, 32), keys);
+    keys.Add(TR("settings.selection.key.ctrl"));
+    keys.Add(TR("settings.selection.key.alt"));
+    keys.Add(TR("settings.selection.key.shift"));
+    m_modifierKeyChoice = new CustomChoice(m_selectionCard, wxID_ANY, wxDefaultPosition, dip(170, 32), keys);
     m_modifierKeyChoice->SetSelection(0);
 
     modKeySizer->Add(m_modifierKeyLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
@@ -729,14 +738,14 @@ void SettingsView::InitUI() {
     selSizer->Add(modKeySizer, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 4. 保护剪贴板复选框
-    m_preserveClipCheck = new CustomButton(m_selectionCard, wxID_ANY, L"保护剪贴板（划词提取完成后自动恢复系统原剪贴板内容，避免污染复制历史）", ButtonStyle::CheckBox);
+    m_preserveClipCheck = new CustomButton(m_selectionCard, wxID_ANY, TR("settings.selection.preserve_clip"), ButtonStyle::CheckBox);
     m_preserveClipCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_preserveClipCheck->SetForegroundColour(palette.textPrimary);
     selSizer->Add(m_preserveClipCheck, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 5. 保存按钮与状态
     wxBoxSizer* btnSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_selectionSaveBtn = new CustomButton(m_selectionCard, wxID_ANY, L"保存划词设置", ButtonStyle::Primary, wxDefaultPosition, dip(145, 38));
+    m_selectionSaveBtn = new CustomButton(m_selectionCard, wxID_ANY, TR("settings.selection.save_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(160, 38));
     m_selectionSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
     m_selectionStatusText = new wxStaticText(m_selectionCard, wxID_ANY, "");
     m_selectionStatusText->SetFont(ThemeFont::GetFont(FontRole::Control));
@@ -762,7 +771,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle dictBundle = IconManager::GetIconBundle(SVG::DICTIONARY, wxSize(18, 18), palette.accentPrimary);
     m_dictTitleIcon = new wxStaticBitmap(m_dictCard, wxID_ANY, dictBundle);
 
-    m_dictTitleText = new wxStaticText(m_dictCard, wxID_ANY, L"本地 StarDict 词典设置");
+    m_dictTitleText = new wxStaticText(m_dictCard, wxID_ANY, TR("settings.dict.title"));
     m_dictTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_dictTitleText->SetForegroundColour(palette.textPrimary);
 
@@ -776,17 +785,17 @@ void SettingsView::InitUI() {
 
     // 目录选择行
     wxBoxSizer* dictDirRow = new wxBoxSizer(wxHORIZONTAL);
-    m_dictDirLabel = new wxStaticText(m_dictCard, wxID_ANY, L"词典目录", wxDefaultPosition, dip(90, -1));
+    m_dictDirLabel = new wxStaticText(m_dictCard, wxID_ANY, TR("settings.dict.dir_label"), wxDefaultPosition, dip(90, -1));
     m_dictDirLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_dictDirLabel->SetForegroundColour(palette.textPrimary);
 
-    m_dictDirPathCtrl = new CustomInputBox(m_dictCard, wxID_ANY, L"", L"指定包含 StarDict 词典 (.ifo / .idx / .dict) 的文件夹路径", wxDefaultPosition, wxSize(-1, 38_dip));
+    m_dictDirPathCtrl = new CustomInputBox(m_dictCard, wxID_ANY, L"", TR("settings.dict.dir_placeholder"), wxDefaultPosition, wxSize(-1, 38_dip));
     m_dictDirPathCtrl->SetPrefixIcon(SVG::DICTIONARY, dip(16, 16));
 
-    m_dictBrowseBtn = new CustomButton(m_dictCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
+    m_dictBrowseBtn = new CustomButton(m_dictCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
     m_dictBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
 
-    m_dictOpenDirBtn = new CustomButton(m_dictCard, wxID_ANY, L"打开目录", ButtonStyle::Secondary, wxDefaultPosition, dip(110, 38));
+    m_dictOpenDirBtn = new CustomButton(m_dictCard, wxID_ANY, TR("settings.open_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(120, 38));
     m_dictOpenDirBtn->SetIcon(SVG::FOLDER_OPEN, dip(16, 16));
 
     dictDirRow->Add(m_dictDirLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
@@ -797,10 +806,10 @@ void SettingsView::InitUI() {
 
     // 操作按钮行
     wxBoxSizer* dictActionRow = new wxBoxSizer(wxHORIZONTAL);
-    m_dictSaveBtn = new CustomButton(m_dictCard, wxID_ANY, L"保存词典设置", ButtonStyle::Primary, wxDefaultPosition, dip(145, 38));
+    m_dictSaveBtn = new CustomButton(m_dictCard, wxID_ANY, TR("settings.dict.save_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(156, 38));
     m_dictSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
 
-    m_dictReloadBtn = new CustomButton(m_dictCard, wxID_ANY, L"重新扫描词典", ButtonStyle::Secondary, wxDefaultPosition, dip(145, 38));
+    m_dictReloadBtn = new CustomButton(m_dictCard, wxID_ANY, TR("settings.dict.rescan_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(156, 38));
     m_dictReloadBtn->SetIcon(SVG::REPLACE, dip(15, 15));
 
     m_dictStatusText = new wxStaticText(m_dictCard, wxID_ANY, "");
@@ -813,7 +822,7 @@ void SettingsView::InitUI() {
     dictSizer->Add(dictActionRow, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 已识别词典摘要展示
-    m_dictListTitleText = new wxStaticText(m_dictCard, wxID_ANY, L"当前已识别加载的词典：");
+    m_dictListTitleText = new wxStaticText(m_dictCard, wxID_ANY, TR("settings.dict.loaded_title"));
     m_dictListTitleText->SetFont(ThemeFont::GetFont(FontRole::Control, true));
     m_dictListTitleText->SetForegroundColour(palette.textSecondary);
     dictSizer->Add(m_dictListTitleText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 6_dip);
@@ -829,11 +838,12 @@ void SettingsView::InitUI() {
     wxBitmapBundle dictInfoBundle = IconManager::GetIconBundle(SVG::INFO, wxSize(15, 15), palette.accentPrimary);
     m_dictInfoIcon = new wxStaticBitmap(m_dictCard, wxID_ANY, dictInfoBundle);
 
-    wxStaticText* dictFooterLabel = new wxStaticText(m_dictCard, wxID_ANY, L"免费词典库下载：");
+    wxStaticText* dictFooterLabel = new wxStaticText(m_dictCard, wxID_ANY, TR("settings.dict.download_label"));
     dictFooterLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     dictFooterLabel->SetForegroundColour(palette.textSecondary);
+    m_i18n.BindLabel(dictFooterLabel, "settings.dict.download_label");
 
-    m_dictDownloadLink = new wxHyperlinkCtrl(m_dictCard, wxID_ANY, L"StarDict 免费离线词典库 (stardict.uber.space)", "https://stardict.uber.space/");
+    m_dictDownloadLink = new wxHyperlinkCtrl(m_dictCard, wxID_ANY, TR("settings.dict.download_link"), "https://stardict.uber.space/");
     m_dictDownloadLink->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_dictDownloadLink->SetNormalColour(palette.accentPrimary);
     m_dictDownloadLink->SetHoverColour(palette.accentHover);
@@ -859,7 +869,7 @@ void SettingsView::InitUI() {
     wxBitmapBundle logBundle = IconManager::GetIconBundle(SVG::LOG, wxSize(18, 18), palette.accentPrimary);
     m_logTitleIcon = new wxStaticBitmap(m_logCard, wxID_ANY, logBundle);
 
-    m_logTitleText = new wxStaticText(m_logCard, wxID_ANY, L"运行日志与诊断设置");
+    m_logTitleText = new wxStaticText(m_logCard, wxID_ANY, TR("settings.log.title"));
     m_logTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_logTitleText->SetForegroundColour(palette.textPrimary);
 
@@ -868,23 +878,23 @@ void SettingsView::InitUI() {
     logSizer->Add(logTitleSizer, 0, wxALL, 16_dip);
 
     // 1. 保存日志到文件开关
-    m_saveLogToFileCheck = new CustomButton(m_logCard, wxID_ANY, L"保存运行日志到本地文件（便于问题排查与诊断）", ButtonStyle::CheckBox);
+    m_saveLogToFileCheck = new CustomButton(m_logCard, wxID_ANY, TR("settings.log.save_to_file"), ButtonStyle::CheckBox);
     m_saveLogToFileCheck->SetFont(ThemeFont::GetFont(FontRole::Body, true));
     m_saveLogToFileCheck->SetForegroundColour(palette.textPrimary);
     logSizer->Add(m_saveLogToFileCheck, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12_dip);
 
     // 2. 日志文件保存路径说明
     wxString logPathStr = wxString::FromUTF8(ConfigManager::GetDefaultLogFilePath());
-    m_logPathInfoText = new wxStaticText(m_logCard, wxID_ANY, L"日志文件保存位置：" + logPathStr);
+    m_logPathInfoText = new wxStaticText(m_logCard, wxID_ANY, TR_FMT("settings.log.file_location", logPathStr));
     m_logPathInfoText->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_logPathInfoText->SetForegroundColour(palette.textSecondary);
     logSizer->Add(m_logPathInfoText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     // 3. 按钮行
     wxBoxSizer* logBtnSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_logSaveBtn = new CustomButton(m_logCard, wxID_ANY, L"保存日志设置", ButtonStyle::Primary, wxDefaultPosition, dip(145, 38));
+    m_logSaveBtn = new CustomButton(m_logCard, wxID_ANY, TR("settings.log.save_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(156, 38));
     m_logSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
-    m_openLogDirBtn = new CustomButton(m_logCard, wxID_ANY, L"打开日志目录", ButtonStyle::Secondary, wxDefaultPosition, dip(145, 38));
+    m_openLogDirBtn = new CustomButton(m_logCard, wxID_ANY, TR("log.open_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(156, 38));
     m_openLogDirBtn->SetIcon(SVG::FOLDER_OPEN, dip(15, 15));
     m_logStatusText = new wxStaticText(m_logCard, wxID_ANY, "");
     m_logStatusText->SetFont(ThemeFont::GetFont(FontRole::Control));
@@ -911,36 +921,93 @@ void SettingsView::InitUI() {
     wxBitmapBundle moonBundle = IconManager::GetIconBundle(SVG::MOON, wxSize(18, 18), palette.accentPrimary);
     m_prefTitleIcon = new wxStaticBitmap(m_prefCard, wxID_ANY, moonBundle);
 
-    m_prefTitle = new wxStaticText(m_prefCard, wxID_ANY, L"界面外观与关于");
+    m_prefTitle = new wxStaticText(m_prefCard, wxID_ANY, TR("settings.pref.title"));
     m_prefTitle->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_prefTitle->SetForegroundColour(palette.textPrimary);
 
     prefTitleSizer->Add(m_prefTitleIcon, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
     prefTitleSizer->Add(m_prefTitle, 0, wxALIGN_CENTER_VERTICAL);
-    prefSizer->Add(prefTitleSizer, 0, wxALL, 16_dip);
+    prefSizer->Add(prefTitleSizer, 0, wxLEFT | wxRIGHT | wxTOP, 16_dip);
+    prefSizer->AddSpacer(14_dip);
 
-    // 主题选择单选选项组 (浅色、暗色、跟随系统)
+    // 辅助函数：创建自适应深浅色主题的 1px 卡片内部分隔线
+    auto createCardDivider = [this](wxWindow* parent) -> wxPanel* {
+        wxPanel* div = new wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(-1, 1), wxBORDER_NONE);
+        div->SetMinSize(wxSize(-1, 1));
+        div->SetMaxSize(wxSize(-1, 1));
+        div->SetBackgroundStyle(wxBG_STYLE_PAINT);
+        div->Bind(wxEVT_PAINT, [div](wxPaintEvent&) {
+            wxAutoBufferedPaintDC dc(div);
+            wxSize sz = div->GetClientSize();
+            auto p = ThemeColors::GetCurrentPalette();
+            dc.SetBackground(wxBrush(p.cardBorder));
+            dc.Clear();
+            (void)sz;
+        });
+        return div;
+    };
+
+    // 区块 1: 主题外观选择 (全宽三列视觉卡片组)
     wxArrayString themeOptions;
-    themeOptions.Add(L"浅色模式");
-    themeOptions.Add(L"暗色模式");
-    themeOptions.Add(L"跟随系统");
-    m_themeRadioBox = new LeftAlignedRadioBox(m_prefCard, wxID_ANY, L"主题外观选择", wxDefaultPosition, wxDefaultSize, themeOptions, 3, wxRA_SPECIFY_COLS);
+    themeOptions.Add(TR("settings.pref.theme.light"));
+    themeOptions.Add(TR("settings.pref.theme.dark"));
+    themeOptions.Add(TR("settings.pref.theme.system"));
+    m_themeRadioBox = new LeftAlignedRadioBox(m_prefCard, wxID_ANY, TR("settings.pref.theme_title"), wxDefaultPosition, wxDefaultSize, themeOptions, 3, wxRA_SPECIFY_COLS);
     m_themeRadioBox->SetFont(ThemeFont::GetFont(FontRole::Control));
     PlatformThemeHelper::ApplyControlTheme(m_themeRadioBox, palette);
-    prefSizer->Add(m_themeRadioBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
+    prefSizer->Add(m_themeRadioBox, 0, wxEXPAND | wxLEFT | wxRIGHT, 16_dip);
 
-    // 关于说明栏
+    // 分隔线 1
+    m_prefDivider1 = createCardDivider(m_prefCard);
+    prefSizer->Add(m_prefDivider1, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 16_dip);
+
+    // 区块 2: 界面语言行 (左：加粗标题 + 次级说明 ｜ 右：语言下拉框，与上方卡片右边缘齐平)
+    wxBoxSizer* uiLangRowSizer = new wxBoxSizer(wxHORIZONTAL);
+    wxBoxSizer* uiLangTextSizer = new wxBoxSizer(wxVERTICAL);
+
+    m_uiLangLabel = new wxStaticText(m_prefCard, wxID_ANY, TR("settings.pref.language_label"));
+    m_uiLangLabel->SetFont(ThemeFont::GetFont(FontRole::Control, true));
+    m_uiLangLabel->SetForegroundColour(palette.textPrimary);
+
+    m_uiLangDescText = new wxStaticText(m_prefCard, wxID_ANY, TR("settings.pref.language_desc"));
+    m_uiLangDescText->SetFont(ThemeFont::GetFont(FontRole::Caption));
+    m_uiLangDescText->SetForegroundColour(palette.textSecondary);
+
+    uiLangTextSizer->Add(m_uiLangLabel, 0, wxBOTTOM, 3_dip);
+    uiLangTextSizer->Add(m_uiLangDescText, 0);
+
+    m_uiLangChoice = new CustomChoice(m_prefCard, wxID_ANY, wxDefaultPosition, dip(200, 34));
+    PopulateUiLanguageChoice();
+
+    uiLangRowSizer->Add(uiLangTextSizer, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
+    uiLangRowSizer->Add(m_uiLangChoice, 0, wxALIGN_CENTER_VERTICAL);
+    prefSizer->Add(uiLangRowSizer, 0, wxEXPAND | wxLEFT | wxRIGHT, 16_dip);
+
+    // 分隔线 2
+    m_prefDivider2 = createCardDivider(m_prefCard);
+    prefSizer->Add(m_prefDivider2, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 16_dip);
+
+    // 区块 3: 关于行 (左：加粗标题 + 次级说明 ｜ 右：关于按钮，与上方下拉框右边缘齐平)
     wxBoxSizer* aboutRowSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_aboutBtn = new CustomButton(m_prefCard, wxID_ANY, L"关于 LinguaAlpaca", ButtonStyle::Secondary, wxDefaultPosition, dip(160, 36));
-    m_aboutBtn->SetIcon(SVG::INFO, dip(15, 15));
+    wxBoxSizer* aboutTextSizer = new wxBoxSizer(wxVERTICAL);
 
-    m_aboutDescText = new wxStaticText(m_prefCard, wxID_ANY, L"查看应用版本、项目初衷、开源协议与主页链接");
-    m_aboutDescText->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_aboutTitleText = new wxStaticText(m_prefCard, wxID_ANY, TR("settings.pref.about_title"));
+    m_aboutTitleText->SetFont(ThemeFont::GetFont(FontRole::Control, true));
+    m_aboutTitleText->SetForegroundColour(palette.textPrimary);
+
+    m_aboutDescText = new wxStaticText(m_prefCard, wxID_ANY, TR("settings.pref.about_desc"));
+    m_aboutDescText->SetFont(ThemeFont::GetFont(FontRole::Caption));
     m_aboutDescText->SetForegroundColour(palette.textSecondary);
 
-    aboutRowSizer->Add(m_aboutBtn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 14_dip);
-    aboutRowSizer->Add(m_aboutDescText, 0, wxALIGN_CENTER_VERTICAL);
-    prefSizer->Add(aboutRowSizer, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
+    aboutTextSizer->Add(m_aboutTitleText, 0, wxBOTTOM, 3_dip);
+    aboutTextSizer->Add(m_aboutDescText, 0);
+
+    m_aboutBtn = new CustomButton(m_prefCard, wxID_ANY, TR("settings.pref.about_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(176, 34));
+    m_aboutBtn->SetIcon(SVG::INFO, dip(15, 15));
+
+    aboutRowSizer->Add(aboutTextSizer, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
+    aboutRowSizer->Add(m_aboutBtn, 0, wxALIGN_CENTER_VERTICAL);
+    prefSizer->Add(aboutRowSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
 
     m_prefCard->SetSizer(prefSizer);
     addCard(m_prefCard);
@@ -948,7 +1015,7 @@ void SettingsView::InitUI() {
     // 声明式主题绑定 (自定义 IThemeable 组件与自绘按钮由 Apply 自动递归更新)
     m_theme.BindBg(BgRole::Window, true, m_topStickyPanel, m_modelApiPanel, m_ocrApiPanel, m_scrollBar);
     m_theme.BindBg(BgRole::Window, false, m_viewport, m_contentPanel);
-    m_theme.BindBg(BgRole::Card, true, m_modelCard, m_ocrCard, m_layoutCard, m_selectionCard, m_dictCard, m_logCard, m_prefCard, m_dictListContainer);
+    m_theme.BindBg(BgRole::Card, true, m_modelCard, m_ocrCard, m_layoutCard, m_selectionCard, m_dictCard, m_logCard, m_prefCard, m_dictListContainer, m_prefDivider1, m_prefDivider2);
     m_theme.BindBg(BgRole::Card, false, m_ocrFooterPanel, m_layoutFooterPanel);
     m_theme.BindTextBg(TextRole::Primary, BgRole::Window, false, m_dictDirPathCtrl);
 
@@ -973,12 +1040,158 @@ void SettingsView::InitUI() {
                      m_layoutTitleText, m_layoutPathLabel, m_layoutProviderLabel,
                      m_selectionTitleText, m_modifierKeyLabel,
                      m_dictTitleText, m_dictDirLabel,
-                     m_logTitleText, m_prefTitle);
+                     m_logTitleText, m_prefTitle, m_uiLangLabel, m_aboutTitleText);
     m_theme.BindText(TextRole::Secondary,
                      m_subTitleText, m_modelParallelHint, m_ocrFooterText, m_layoutFooterText,
-                     m_dictListTitleText, m_logPathInfoText, m_aboutDescText);
+                     m_dictListTitleText, m_logPathInfoText, m_uiLangDescText, m_aboutDescText);
     m_theme.BindLink(m_transModelLink, m_ocrModelLink, m_layoutModelLink, m_dictDownloadLink);
     m_theme.BindNative(m_selectionModeRadio, m_themeRadioBox);
+
+    // 声明式多语言热切换绑定
+    m_i18n.BindLabel(m_titleText, "settings.title");
+    m_i18n.BindLabel(m_subTitleText, "settings.subtitle");
+    m_i18n.BindCustom(m_segmentedBar, [](SegmentedBar* bar) {
+        bar->SetItemLabels({TR("settings.tab.models"), TR("settings.tab.selection"), TR("settings.tab.dict"), TR("settings.tab.general")});
+    });
+
+    m_i18n.BindLabel(m_modelCardTitle, "settings.trans.title");
+    m_i18n.BindLabel(m_modelPathLabel, "settings.trans.file_label");
+    m_i18n.BindHint(m_modelPathCtrl, "settings.trans.file_placeholder");
+    m_i18n.BindLabel(m_browseBtn, "common.browse");
+    m_i18n.BindLabel(m_openDirBtn, "settings.open_model_dir");
+    m_i18n.BindLabel(m_modelGpuLabel, "settings.compute_accel");
+    m_i18n.BindCustom(m_modelGpuModeChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.gpu.accel"));
+        c->Append(TR("settings.gpu.cpu_only"));
+        c->Append(TR("settings.gpu.custom"));
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_modelNglLabel, "settings.ngl_layers");
+    m_i18n.BindLabel(m_modelPortLabel, "settings.port");
+    m_i18n.BindHint(m_modelPortCtrl, "settings.port_auto_hint");
+    m_i18n.BindLabel(m_modelCtxLabel, "settings.context");
+    m_i18n.BindLabel(m_modelParallelLabel, "settings.trans.parallel_label");
+    m_i18n.BindCustom(m_modelParallelChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.trans.parallel.1"));
+        c->Append(TR("settings.trans.parallel.2"));
+        c->Append(TR("settings.trans.parallel.3"));
+        c->Append(TR("settings.trans.parallel.4"));
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindTooltip(m_modelParallelChoice, "settings.trans.parallel_tip");
+    m_i18n.BindLabel(m_modelParallelHint, "settings.trans.parallel_hint");
+    m_i18n.BindLabel(m_modelCopyApiBtn, "settings.api.copy_btn");
+    m_i18n.BindLabel(m_saveBtn, "settings.save_config");
+    m_i18n.BindLabel(m_startBtn, "settings.start_restart");
+    m_i18n.BindLabel(m_stopBtn, "settings.stop_service");
+    m_i18n.BindLabel(m_testBtn, "settings.test_inference");
+
+    m_i18n.BindLabel(m_ocrTitleText, "settings.ocr.title");
+    m_i18n.BindLabel(m_ocrMainLabel, "settings.ocr.main_label");
+    m_i18n.BindHint(m_ocrModelPathCtrl, "settings.ocr.main_placeholder");
+    m_i18n.BindLabel(m_ocrBrowseBtn, "common.browse");
+    m_i18n.BindHint(m_ocrMmprojPathCtrl, "settings.ocr.mmproj_placeholder");
+    m_i18n.BindLabel(m_ocrMmprojBrowseBtn, "common.browse");
+    m_i18n.BindLabel(m_ocrGpuLabel, "settings.compute_accel");
+    m_i18n.BindCustom(m_ocrGpuModeChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.ocr.gpu.cpu_recommended"));
+        c->Append(TR("settings.gpu.accel"));
+        c->Append(TR("settings.gpu.custom"));
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_ocrNglLabel, "settings.ngl_layers");
+    m_i18n.BindLabel(m_ocrPortLabel, "settings.port");
+    m_i18n.BindHint(m_ocrPortCtrl, "settings.port_auto_hint");
+    m_i18n.BindLabel(m_ocrCtxLabel, "settings.context");
+    m_i18n.BindLabel(m_ocrMmprojOffloadCheck, "settings.ocr.mmproj_offload");
+    m_i18n.BindLabel(m_ocrCopyApiBtn, "settings.api.copy_btn");
+    m_i18n.BindLabel(m_ocrSaveBtn, "settings.save_config");
+    m_i18n.BindLabel(m_ocrStartBtn, "settings.start_restart");
+    m_i18n.BindLabel(m_ocrStopBtn, "settings.stop_service");
+    m_i18n.BindLabel(m_ocrTestBtn, "settings.test_model");
+    m_i18n.BindLabel(m_ocrFooterText, "settings.ocr.footer_tip");
+
+    m_i18n.BindLabel(m_layoutTitleText, "settings.layout.title");
+    m_i18n.BindLabel(m_layoutPathLabel, "settings.layout.onnx_label");
+    m_i18n.BindHint(m_layoutPathCtrl, "settings.layout.path_placeholder");
+    m_i18n.BindLabel(m_layoutBrowseBtn, "common.browse");
+    m_i18n.BindLabel(m_layoutOpenDirBtn, "settings.open_model_dir");
+    m_i18n.BindLabel(m_layoutProviderLabel, "settings.compute_accel");
+    m_i18n.BindCustom(m_layoutProviderChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.layout.provider.cpu"));
+#if defined(_WIN32)
+        c->Append(TR("settings.layout.provider.directml"));
+#elif defined(__APPLE__)
+        c->Append(TR("settings.layout.provider.coreml"));
+#else
+        c->Append(TR("settings.layout.provider.hw"));
+#endif
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_layoutSaveBtn, "settings.layout.save_btn");
+    m_i18n.BindLabel(m_layoutTestBtn, "settings.layout.test_btn");
+    m_i18n.BindLabel(m_layoutFooterText, "settings.layout.footer_tip");
+
+    m_i18n.BindLabel(m_selectionTitleText, "settings.selection.title");
+    m_i18n.BindLabel(m_selectionEnableCheck, "settings.selection.enable");
+    m_i18n.BindCustom(m_selectionModeRadio, [](LeftAlignedRadioBox* r) {
+        r->SetLabel(TR("settings.selection.mode_title"));
+        r->SetString(0, TR("settings.selection.mode.direct"));
+        r->SetString(1, TR("settings.selection.mode.modifier"));
+        r->SetString(2, TR("settings.selection.mode.click"));
+    });
+    m_i18n.BindLabel(m_modifierKeyLabel, "settings.selection.modifier_label");
+    m_i18n.BindCustom(m_modifierKeyChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.selection.key.ctrl"));
+        c->Append(TR("settings.selection.key.alt"));
+        c->Append(TR("settings.selection.key.shift"));
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_preserveClipCheck, "settings.selection.preserve_clip");
+    m_i18n.BindLabel(m_selectionSaveBtn, "settings.selection.save_btn");
+
+    m_i18n.BindLabel(m_dictTitleText, "settings.dict.title");
+    m_i18n.BindLabel(m_dictDirLabel, "settings.dict.dir_label");
+    m_i18n.BindHint(m_dictDirPathCtrl, "settings.dict.dir_placeholder");
+    m_i18n.BindLabel(m_dictBrowseBtn, "common.browse");
+    m_i18n.BindLabel(m_dictOpenDirBtn, "settings.open_dir");
+    m_i18n.BindLabel(m_dictSaveBtn, "settings.dict.save_btn");
+    m_i18n.BindLabel(m_dictReloadBtn, "settings.dict.rescan_btn");
+    m_i18n.BindLabel(m_dictListTitleText, "settings.dict.loaded_title");
+    m_i18n.BindLabel(m_dictDownloadLink, "settings.dict.download_link");
+
+    m_i18n.BindLabel(m_logTitleText, "settings.log.title");
+    m_i18n.BindLabel(m_saveLogToFileCheck, "settings.log.save_to_file");
+    m_i18n.BindCustom(m_logPathInfoText, [](wxStaticText* t) {
+        wxString logPathStr = wxString::FromUTF8(ConfigManager::GetDefaultLogFilePath());
+        t->SetLabel(TR_FMT("settings.log.file_location", logPathStr));
+    });
+    m_i18n.BindLabel(m_logSaveBtn, "settings.log.save_btn");
+    m_i18n.BindLabel(m_openLogDirBtn, "log.open_dir");
+
+    m_i18n.BindLabel(m_prefTitle, "settings.pref.title");
+    m_i18n.BindLabel(m_uiLangLabel, "settings.pref.language_label");
+    m_i18n.BindLabel(m_uiLangDescText, "settings.pref.language_desc");
+    m_i18n.BindAction([this]() { PopulateUiLanguageChoice(); });
+    m_i18n.BindCustom(m_themeRadioBox, [](LeftAlignedRadioBox* r) {
+        r->SetLabel(TR("settings.pref.theme_title"));
+        r->SetString(0, TR("settings.pref.theme.light"));
+        r->SetString(1, TR("settings.pref.theme.dark"));
+        r->SetString(2, TR("settings.pref.theme.system"));
+    });
+    m_i18n.BindLabel(m_aboutTitleText, "settings.pref.about_title");
+    m_i18n.BindLabel(m_aboutBtn, "settings.pref.about_btn");
+    m_i18n.BindLabel(m_aboutDescText, "settings.pref.about_desc");
 
     m_contentPanel->SetSizer(m_mainSizer);
     Layout();
@@ -1054,6 +1267,7 @@ void SettingsView::InitUI() {
         SetSelectionConfig(cfg);
         SetDictConfig(cfg);
         SetLogConfig(cfg);
+        SetUiLanguageConfig(cfg);
         SetThemeConfig(cfg);
     }
 
@@ -1098,6 +1312,7 @@ void SettingsView::InitUI() {
     m_openLogDirBtn->Bind(wxEVT_BUTTON, &SettingsView::OnOpenLogDirFromSettings, this);
 
     // 事件绑定 - 偏好与关于 Group
+    m_uiLangChoice->Bind(wxEVT_CHOICE, &SettingsView::OnUiLanguageChanged, this);
     m_themeRadioBox->Bind(wxEVT_RADIOBOX, &SettingsView::OnThemeRadioChanged, this);
     m_aboutBtn->Bind(wxEVT_BUTTON, &SettingsView::OnShowAboutDialog, this);
 
@@ -1148,49 +1363,49 @@ void SettingsView::UpdateTranslationStatus() {
     auto palette = ThemeColors::GetCurrentPalette();
 
     if (info.state == ServerHealthState::Ready) {
-        wxString label = wxString::Format(L"● 已就绪 (端口: %d)", info.port);
+        wxString label = TR_FMT("settings.status.ready_port", info.port);
         m_statusBadge->SetStatus(ServerHealthState::Ready, label);
 
         if (m_modelApiStatusText) {
-            m_modelApiStatusText->SetLabel(wxString::Format(L"● 运行中 (端口: %d)", info.port));
+            m_modelApiStatusText->SetLabel(TR_FMT("settings.api.running_port", info.port));
             m_modelApiStatusText->SetForegroundColour(palette.accentGreen);
         }
         if (m_modelApiUrlText) {
-            m_modelApiUrlText->SetLabel(wxString::Format(L"OpenAI 兼容接口: http://127.0.0.1:%d/v1/chat/completions", info.port));
+            m_modelApiUrlText->SetLabel(TR_FMT("settings.api.url_active", info.port));
             m_modelApiUrlText->SetForegroundColour(palette.textPrimary);
         }
     } else if (info.state == ServerHealthState::Loading) {
-        m_statusBadge->SetStatus(ServerHealthState::Loading, L"● 正在加载中...");
+        m_statusBadge->SetStatus(ServerHealthState::Loading, TR("settings.status.loading"));
         if (m_modelApiStatusText) {
-            m_modelApiStatusText->SetLabel(L"● 正在拉起或装载权重中...");
+            m_modelApiStatusText->SetLabel(TR("settings.api.loading_trans"));
             m_modelApiStatusText->SetForegroundColour(palette.accentPrimary);
         }
     } else if (info.state == ServerHealthState::Unconfigured) {
-        m_statusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未配置模型");
+        m_statusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.status.unconfigured"));
         if (m_modelApiStatusText) {
-            m_modelApiStatusText->SetLabel(L"● 未配置模型路径");
+            m_modelApiStatusText->SetLabel(TR("settings.api.unconfigured_trans"));
             m_modelApiStatusText->SetForegroundColour(palette.textSecondary);
         }
         if (m_modelApiUrlText) {
-            m_modelApiUrlText->SetLabel(L"OpenAI 兼容接口: 待配置并启动后分配");
+            m_modelApiUrlText->SetLabel(TR("settings.api.url_unconfigured"));
             m_modelApiUrlText->SetForegroundColour(palette.textSecondary);
         }
     } else {
         if (m_lastTransFileExists) {
-            m_statusBadge->SetStatus(ServerHealthState::Offline, L"● 服务离线 (已就绪)");
+            m_statusBadge->SetStatus(ServerHealthState::Offline, TR("settings.status.offline_ready"));
             if (m_modelApiStatusText) {
-                m_modelApiStatusText->SetLabel(L"● 服务离线 (调用或点击「启动服务」时自动运行)");
+                m_modelApiStatusText->SetLabel(TR("settings.api.offline_hint"));
                 m_modelApiStatusText->SetForegroundColour(palette.textSecondary);
             }
         } else {
-            m_statusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未配置模型");
+            m_statusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.status.unconfigured"));
             if (m_modelApiStatusText) {
-                m_modelApiStatusText->SetLabel(L"● 模型未配置");
+                m_modelApiStatusText->SetLabel(TR("settings.api.model_unconfigured"));
                 m_modelApiStatusText->SetForegroundColour(palette.textSecondary);
             }
         }
         if (m_modelApiUrlText) {
-            m_modelApiUrlText->SetLabel(L"OpenAI 兼容接口: 待启动后分配");
+            m_modelApiUrlText->SetLabel(TR("settings.api.url_pending"));
             m_modelApiUrlText->SetForegroundColour(palette.textSecondary);
         }
     }
@@ -1221,56 +1436,56 @@ void SettingsView::UpdateOcrStatus() {
     auto palette = ThemeColors::GetCurrentPalette();
 
     if (info.state == ServerHealthState::Ready) {
-        wxString label = wxString::Format(L"● 已就绪 (端口: %d)", info.port);
+        wxString label = TR_FMT("settings.status.ready_port", info.port);
         m_ocrStatusBadge->SetStatus(ServerHealthState::Ready, label);
 
         if (m_ocrApiStatusText) {
-            m_ocrApiStatusText->SetLabel(wxString::Format(L"● 运行中 (端口: %d)", info.port));
+            m_ocrApiStatusText->SetLabel(TR_FMT("settings.api.running_port", info.port));
             m_ocrApiStatusText->SetForegroundColour(palette.accentGreen);
         }
         if (m_ocrApiUrlText) {
-            m_ocrApiUrlText->SetLabel(wxString::Format(L"OpenAI 兼容接口: http://127.0.0.1:%d/v1/chat/completions", info.port));
+            m_ocrApiUrlText->SetLabel(TR_FMT("settings.api.url_active", info.port));
             m_ocrApiUrlText->SetForegroundColour(palette.textPrimary);
         }
     } else if (info.state == ServerHealthState::Loading) {
-        m_ocrStatusBadge->SetStatus(ServerHealthState::Loading, L"● 正在加载中...");
+        m_ocrStatusBadge->SetStatus(ServerHealthState::Loading, TR("settings.status.loading"));
         if (m_ocrApiStatusText) {
-            m_ocrApiStatusText->SetLabel(L"● 正在拉起或装载 OCR 模型中...");
+            m_ocrApiStatusText->SetLabel(TR("settings.api.loading_ocr"));
             m_ocrApiStatusText->SetForegroundColour(palette.accentPrimary);
         }
     } else if (info.state == ServerHealthState::Unconfigured) {
-        m_ocrStatusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未配置模型");
+        m_ocrStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.status.unconfigured"));
         if (m_ocrApiStatusText) {
-            m_ocrApiStatusText->SetLabel(L"● 未配置 OCR 主模型或 mmproj");
+            m_ocrApiStatusText->SetLabel(TR("settings.api.unconfigured_ocr"));
             m_ocrApiStatusText->SetForegroundColour(palette.textSecondary);
         }
         if (m_ocrApiUrlText) {
-            m_ocrApiUrlText->SetLabel(L"OpenAI 兼容接口: 待配置并启动后分配");
+            m_ocrApiUrlText->SetLabel(TR("settings.api.url_unconfigured"));
             m_ocrApiUrlText->SetForegroundColour(palette.textSecondary);
         }
     } else {
         if (m_lastOcrFileExists) {
-            m_ocrStatusBadge->SetStatus(ServerHealthState::Offline, L"● 服务离线 (已就绪)");
+            m_ocrStatusBadge->SetStatus(ServerHealthState::Offline, TR("settings.status.offline_ready"));
             if (m_ocrApiStatusText) {
-                m_ocrApiStatusText->SetLabel(L"● 服务离线 (调用或点击「启动服务」时自动运行)");
+                m_ocrApiStatusText->SetLabel(TR("settings.api.offline_hint"));
                 m_ocrApiStatusText->SetForegroundColour(palette.textSecondary);
             }
         } else {
-            m_ocrStatusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未配置");
+            m_ocrStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.status.unconfigured_short"));
             if (m_ocrApiStatusText) {
-                m_ocrApiStatusText->SetLabel(L"● 模型未配置");
+                m_ocrApiStatusText->SetLabel(TR("settings.api.model_unconfigured"));
                 m_ocrApiStatusText->SetForegroundColour(palette.textSecondary);
             }
         }
         if (m_ocrApiUrlText) {
-            m_ocrApiUrlText->SetLabel(L"OpenAI 兼容接口: 待启动后分配");
+            m_ocrApiUrlText->SetLabel(TR("settings.api.url_pending"));
             m_ocrApiUrlText->SetForegroundColour(palette.textSecondary);
         }
     }
 }
 
 void SettingsView::OnBrowseModel(wxCommandEvent& WXUNUSED(event)) {
-    wxFileDialog openFileDialog(this, L"选择 GGUF 翻译大模型文件", "", "", "GGUF Model Files (*.gguf)|*.gguf|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_trans"), "", "", "GGUF Model Files (*.gguf)|*.gguf|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
         wxString path = openFileDialog.GetPath();
@@ -1279,7 +1494,7 @@ void SettingsView::OnBrowseModel(wxCommandEvent& WXUNUSED(event)) {
 }
 
 void SettingsView::OnBrowseOcrModel(wxCommandEvent& WXUNUSED(event)) {
-    wxFileDialog openFileDialog(this, L"选择 OCR 主模型文件路径", "", "", "GGUF Model Files (*.gguf)|*.gguf|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_ocr"), "", "", "GGUF Model Files (*.gguf)|*.gguf|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
         wxString path = openFileDialog.GetPath();
@@ -1290,7 +1505,7 @@ void SettingsView::OnBrowseOcrModel(wxCommandEvent& WXUNUSED(event)) {
 }
 
 void SettingsView::OnBrowseOcrMmproj(wxCommandEvent& WXUNUSED(event)) {
-    wxFileDialog openFileDialog(this, L"选择 mmproj 视觉投影器文件路径", "", "",
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_mmproj"), "", "",
                                 "mmproj Files (*.mmproj;*.gguf)|*.mmproj;*.gguf|mmproj Files (*.mmproj)|*.mmproj|GGUF Files (*.gguf)|*.gguf|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
@@ -1301,9 +1516,37 @@ void SettingsView::OnBrowseOcrMmproj(wxCommandEvent& WXUNUSED(event)) {
     }
 }
 
-void SettingsView::OnOpenModelDir(wxCommandEvent& WXUNUSED(event)) {
-    wxString modelDir = wxString::FromUTF8(Downloader::GetDefaultModelDir());
-    wxLaunchDefaultBrowser(modelDir);
+void SettingsView::OnOpenModelDir(wxCommandEvent& event) {
+    wxString configuredPath;
+    if (event.GetEventObject() == m_layoutOpenDirBtn) {
+        if (m_layoutPathCtrl) {
+            configuredPath = m_layoutPathCtrl->GetValue().Trim(true).Trim(false);
+        }
+    } else if (m_modelPathCtrl) {
+        configuredPath = m_modelPathCtrl->GetValue().Trim(true).Trim(false);
+    }
+
+    wxString targetDir;
+    if (!configuredPath.IsEmpty()) {
+        if (wxDirExists(configuredPath)) {
+            targetDir = configuredPath;
+        } else {
+            wxFileName fn(configuredPath);
+            wxString parentDir = fn.GetPath();
+            if (!parentDir.IsEmpty() && wxDirExists(parentDir)) {
+                targetDir = parentDir;
+            }
+        }
+    }
+
+    if (targetDir.IsEmpty()) {
+        targetDir = wxString::FromUTF8(Downloader::GetDefaultModelDir());
+        if (!wxDirExists(targetDir)) {
+            wxFileName::Mkdir(targetDir, 0777, wxPATH_MKDIR_FULL);
+        }
+    }
+
+    wxLaunchDefaultApplication(targetDir);
 }
 
 void SettingsView::OnModelGpuModeChanged(wxCommandEvent& WXUNUSED(event)) {
@@ -1358,16 +1601,16 @@ void SettingsView::CopyApiUrl(TargetModelType type, const wxString& modelTypeNam
     wxString url = (port > 0) ? wxString::Format("http://127.0.0.1:%d/v1/chat/completions", port) : "http://127.0.0.1:<port>/v1/chat/completions";
 
     if (ClipboardHelper::SetClipboardText(url.ToUTF8().data())) {
-        wxMessageBox(modelTypeName + L" API 接口端点已复制到剪贴板：\n" + url, L"复制成功", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR_FMT("settings.msg.api_copied", modelTypeName, url), TR("common.copy_success"), wxOK | wxICON_INFORMATION, this);
     }
 }
 
 void SettingsView::OnCopyModelApiUrl(wxCommandEvent& WXUNUSED(event)) {
-    CopyApiUrl(TargetModelType::Translation, L"翻译模型");
+    CopyApiUrl(TargetModelType::Translation, TR("settings.model_name.trans"));
 }
 
 void SettingsView::OnCopyOcrApiUrl(wxCommandEvent& WXUNUSED(event)) {
-    CopyApiUrl(TargetModelType::Ocr, L"OCR 视觉模型");
+    CopyApiUrl(TargetModelType::Ocr, TR("settings.model_name.ocr"));
 }
 
 void SettingsView::OnSaveConfig(wxCommandEvent& WXUNUSED(event)) {
@@ -1395,9 +1638,9 @@ void SettingsView::OnSaveConfig(wxCommandEvent& WXUNUSED(event)) {
     UpdateTranslationStatus();
 
     if (!path.IsEmpty() && wxFileExists(path)) {
-        wxMessageBox(L"翻译模型配置已成功保存！", L"系统设置", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("settings.msg.trans_saved"), TR("settings.msg.title"), wxOK | wxICON_INFORMATION, this);
     } else {
-        wxMessageBox(L"配置已保存。提示：当前指定的 GGUF 翻译模型文件路径尚未找到有效文件。", L"系统设置", wxOK | wxICON_WARNING, this);
+        wxMessageBox(TR("settings.msg.trans_saved_missing"), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
     }
 }
 
@@ -1423,9 +1666,9 @@ void SettingsView::OnSaveOcrConfig(wxCommandEvent& WXUNUSED(event)) {
     UpdateOcrStatus();
 
     if (wxFileExists(ocrPath) && wxFileExists(mmprojPath)) {
-        wxMessageBox(L"OCR 主模型与 mmproj 视觉投影器配置已成功保存！", L"系统设置", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("settings.msg.ocr_saved"), TR("settings.msg.title"), wxOK | wxICON_INFORMATION, this);
     } else {
-        wxMessageBox(L"配置已保存。提示：请检查 OCR 主模型与 mmproj 视觉投影器文件路径是否有效。", L"系统设置", wxOK | wxICON_WARNING, this);
+        wxMessageBox(TR("settings.msg.ocr_saved_missing"), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
     }
 }
 
@@ -1444,10 +1687,10 @@ void SettingsView::OnStartModel(wxCommandEvent& WXUNUSED(event)) {
                                      BindUi([this](bool ok, const ServerStatusInfo& info) {
                                          UpdateTranslationStatus();
                                          if (ok) {
-                                             wxMessageBox(wxString::Format(L"翻译模型服务已成功启动！\n运行端口: %d\nAPI端点: http://127.0.0.1:%d/v1/chat/completions", info.port, info.port),
-                                                          L"服务启动成功", wxOK | wxICON_INFORMATION, this);
+                                             wxMessageBox(TR_FMT("settings.msg.trans_started", info.port),
+                                                          TR("settings.msg.start_success"), wxOK | wxICON_INFORMATION, this);
                                          } else {
-                                             wxMessageBox(L"翻译模型服务启动失败: " + wxString::FromUTF8(info.message), L"服务启动失败", wxOK | wxICON_ERROR, this);
+                                             wxMessageBox(TR_FMT("settings.msg.trans_start_failed", info.message), TR("settings.msg.start_failed"), wxOK | wxICON_ERROR, this);
                                          }
                                      }));
 }
@@ -1457,7 +1700,7 @@ void SettingsView::OnStopModel(wxCommandEvent& WXUNUSED(event)) {
         return;
     m_modelManager->StopModelAsync(TargetModelType::Translation, BindUi([this]() {
                                        UpdateTranslationStatus();
-                                       wxMessageBox(L"翻译模型服务已停止。", L"提示", wxOK | wxICON_INFORMATION, this);
+                                       wxMessageBox(TR("settings.msg.trans_stopped"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
                                    }));
 }
 
@@ -1476,10 +1719,10 @@ void SettingsView::OnStartOcrModel(wxCommandEvent& WXUNUSED(event)) {
                                      BindUi([this](bool ok, const ServerStatusInfo& info) {
                                          UpdateOcrStatus();
                                          if (ok) {
-                                             wxMessageBox(wxString::Format(L"OCR 视觉识别服务已成功启动！\n运行端口: %d\nAPI端点: http://127.0.0.1:%d/v1/chat/completions", info.port, info.port),
-                                                          L"服务启动成功", wxOK | wxICON_INFORMATION, this);
+                                             wxMessageBox(TR_FMT("settings.msg.ocr_started", info.port),
+                                                          TR("settings.msg.start_success"), wxOK | wxICON_INFORMATION, this);
                                          } else {
-                                             wxMessageBox(L"OCR 视觉模型服务启动失败: " + wxString::FromUTF8(info.message), L"服务启动失败", wxOK | wxICON_ERROR, this);
+                                             wxMessageBox(TR_FMT("settings.msg.ocr_start_failed", info.message), TR("settings.msg.start_failed"), wxOK | wxICON_ERROR, this);
                                          }
                                      }));
 }
@@ -1489,14 +1732,14 @@ void SettingsView::OnStopOcrModel(wxCommandEvent& WXUNUSED(event)) {
         return;
     m_modelManager->StopModelAsync(TargetModelType::Ocr, BindUi([this]() {
                                        UpdateOcrStatus();
-                                       wxMessageBox(L"OCR 视觉模型服务已停止。", L"提示", wxOK | wxICON_INFORMATION, this);
+                                       wxMessageBox(TR("settings.msg.ocr_stopped"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
                                    }));
 }
 
 void SettingsView::OnTestModel(wxCommandEvent& WXUNUSED(event)) {
     wxString path = m_modelPathCtrl ? m_modelPathCtrl->GetValue() : "";
     if (path.IsEmpty() || !wxFileExists(path)) {
-        wxMessageBox(L"请先配置合法的 .gguf 翻译模型文件路径！", L"测试模型失败", wxOK | wxICON_WARNING, this);
+        wxMessageBox(TR("settings.msg.trans_invalid_path"), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
         return;
     }
 
@@ -1505,10 +1748,10 @@ void SettingsView::OnTestModel(wxCommandEvent& WXUNUSED(event)) {
     m_modelManager->EnsureModelAsync(TargetModelType::Translation, nullptr, BindUi([this](bool ok, const ServerStatusInfo& info) {
                                          UpdateTranslationStatus();
                                          if (ok) {
-                                             wxMessageBox(wxString::Format(L"翻译模型运行正常！\n端口: %d\n端点: http://127.0.0.1:%d/v1/chat/completions", info.port, info.port), L"测试模型成功",
+                                             wxMessageBox(TR_FMT("settings.msg.trans_test_ok", info.port), TR("settings.msg.test_ok_title"),
                                                           wxOK | wxICON_INFORMATION, this);
                                          } else {
-                                             wxMessageBox(L"翻译模型测试失败: " + wxString::FromUTF8(info.message), L"测试失败", wxOK | wxICON_ERROR, this);
+                                             wxMessageBox(TR_FMT("settings.msg.trans_test_failed", info.message), TR("settings.msg.test_failed_title"), wxOK | wxICON_ERROR, this);
                                          }
                                      }));
 }
@@ -1521,12 +1764,12 @@ void SettingsView::OnTestOcrModel(wxCommandEvent& WXUNUSED(event)) {
     bool mmprojOk = !mmprojPath.IsEmpty() && wxFileExists(mmprojPath);
 
     if (!mainOk || !mmprojOk) {
-        wxString msg = L"OCR 模型配置校验失败:\n";
+        wxString msg = TR("settings.msg.ocr_check_failed_header");
         if (!mainOk)
-            msg += L" - 主模型路径无效或文件缺失\n";
+            msg += TR("settings.msg.ocr_main_missing");
         if (!mmprojOk)
-            msg += L" - mmproj 视觉投影器路径无效或文件缺失\n";
-        wxMessageBox(msg, L"测试 OCR 模型提示", wxOK | wxICON_WARNING, this);
+            msg += TR("settings.msg.ocr_mmproj_missing");
+        wxMessageBox(msg, TR("settings.msg.ocr_test_tip"), wxOK | wxICON_WARNING, this);
         return;
     }
 
@@ -1535,10 +1778,10 @@ void SettingsView::OnTestOcrModel(wxCommandEvent& WXUNUSED(event)) {
     m_modelManager->EnsureModelAsync(TargetModelType::Ocr, nullptr, BindUi([this](bool ok, const ServerStatusInfo& info) {
                                          UpdateOcrStatus();
                                          if (ok) {
-                                             wxMessageBox(wxString::Format(L"OCR 视觉模型运行正常！\n端口: %d\n端点: http://127.0.0.1:%d/v1/chat/completions", info.port, info.port), L"测试模型成功",
+                                             wxMessageBox(TR_FMT("settings.msg.ocr_test_ok", info.port), TR("settings.msg.test_ok_title"),
                                                           wxOK | wxICON_INFORMATION, this);
                                          } else {
-                                             wxMessageBox(L"OCR 视觉模型测试失败: " + wxString::FromUTF8(info.message), L"测试失败", wxOK | wxICON_ERROR, this);
+                                             wxMessageBox(TR_FMT("settings.msg.ocr_test_failed", info.message), TR("settings.msg.test_failed_title"), wxOK | wxICON_ERROR, this);
                                          }
                                      }));
 }
@@ -1549,7 +1792,7 @@ void SettingsView::UpdateLayoutStatus() {
 
     wxString curPath = m_layoutPathCtrl ? m_layoutPathCtrl->GetValue() : L"";
     if (curPath.IsEmpty()) {
-        m_layoutStatusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未配置模型");
+        m_layoutStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.status.unconfigured"));
         return;
     }
 
@@ -1559,14 +1802,14 @@ void SettingsView::UpdateLayoutStatus() {
     }
 
     if (m_lastLayoutFileExists) {
-        m_layoutStatusBadge->SetStatus(ServerHealthState::Ready, L"● 就绪 (ONNX 运行时)");
+        m_layoutStatusBadge->SetStatus(ServerHealthState::Ready, TR("settings.layout.status_ready"));
     } else {
-        m_layoutStatusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 模型文件未找到");
+        m_layoutStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.layout.status_missing"));
     }
 }
 
 void SettingsView::OnBrowseLayoutModel(wxCommandEvent& WXUNUSED(event)) {
-    wxFileDialog openFileDialog(this, L"选择 PP-DocLayout 版面分析模型文件", "", "", "ONNX Model Files (*.onnx)|*.onnx|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_layout"), "", "", "ONNX Model Files (*.onnx)|*.onnx|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
         wxString path = openFileDialog.GetPath();
@@ -1594,9 +1837,9 @@ void SettingsView::OnSaveLayoutConfig(wxCommandEvent& WXUNUSED(event)) {
 
     std::string resolved = DocLayoutEngine::ResolveLayoutModelPath(layoutPath.ToUTF8().data());
     if (!resolved.empty()) {
-        wxMessageBox(L"文档版面分析模型配置已成功保存并装载！", L"系统设置", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("settings.msg.layout_saved"), TR("settings.msg.title"), wxOK | wxICON_INFORMATION, this);
     } else {
-        wxMessageBox(L"配置已保存。提示：当前指定的 ONNX 版面分析模型文件路径尚未找到有效模型文件。", L"系统设置", wxOK | wxICON_WARNING, this);
+        wxMessageBox(TR("settings.msg.layout_saved_missing"), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
     }
 }
 
@@ -1604,7 +1847,7 @@ void SettingsView::OnTestLayoutModel(wxCommandEvent& WXUNUSED(event)) {
     wxString path = m_layoutPathCtrl ? m_layoutPathCtrl->GetValue() : L"";
     std::string resolved = DocLayoutEngine::ResolveLayoutModelPath(path.ToUTF8().data());
     if (resolved.empty()) {
-        wxMessageBox(L"请先指定有效的 PP-DocLayout .onnx 模型文件或所在目录路径！", L"测试模型失败", wxOK | wxICON_WARNING, this);
+        wxMessageBox(TR("settings.msg.layout_invalid_path"), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
         return;
     }
 
@@ -1615,10 +1858,10 @@ void SettingsView::OnTestLayoutModel(wxCommandEvent& WXUNUSED(event)) {
     UpdateLayoutStatus();
 
     if (ok) {
-        wxMessageBox(wxString::Format(L"文档版面分析模型测试成功！\n模型文件: %s\nONNX Runtime 会话已成功构建，计算图优化完成并就绪！", wxString::FromUTF8(resolved)), L"测试模型成功",
+        wxMessageBox(TR_FMT("settings.msg.layout_test_ok", resolved), TR("settings.msg.test_ok_title"),
                      wxOK | wxICON_INFORMATION, this);
     } else {
-        wxMessageBox(L"文档版面分析模型加载失败:\n" + wxString::FromUTF8(testEngine.GetLastError()), L"测试模型失败", wxOK | wxICON_ERROR, this);
+        wxMessageBox(TR_FMT("settings.msg.layout_test_failed", testEngine.GetLastError()), TR("settings.msg.test_failed_title"), wxOK | wxICON_ERROR, this);
     }
 }
 
@@ -1641,6 +1884,35 @@ void SettingsView::UpdateTheme() {
     UpdateOcrStatus();
     UpdateLayoutStatus();
     UpdateDictListSummary();
+    UpdateLayoutAndScroll();
+    Refresh();
+}
+
+void SettingsView::ApplyLanguage() {
+    m_i18n.Apply(this);
+
+    m_lastTransState = ServerHealthState::Unconfigured;
+    m_lastTransPort = -1;
+    m_lastTransPath.clear();
+    m_lastOcrState = ServerHealthState::Unconfigured;
+    m_lastOcrPort = -1;
+    m_lastOcrMainPath.clear();
+    m_lastOcrMmprojPath.clear();
+    m_lastLayoutPath.clear();
+    m_renderedDictKeys.clear();
+
+    UpdateTranslationStatus();
+    UpdateOcrStatus();
+    UpdateLayoutStatus();
+    UpdateDictListSummary();
+
+    if (m_topStickyPanel) {
+        m_topStickyPanel->Layout();
+        m_topStickyPanel->Refresh();
+    }
+    if (m_contentPanel) {
+        m_contentPanel->Layout();
+    }
     UpdateLayoutAndScroll();
     Refresh();
 }
@@ -1814,7 +2086,7 @@ void SettingsView::OnSaveSelectionConfig(wxCommandEvent& WXUNUSED(event)) {
     m_configManager->SaveSelectionConfig(enabled, mode, modifierKey, preserveClip);
 
     if (m_selectionStatusText) {
-        m_selectionStatusText->SetLabel(L"划词配置已保存并即时生效！");
+        m_selectionStatusText->SetLabel(TR("settings.msg.selection_saved"));
     }
 }
 
@@ -1827,7 +2099,7 @@ void SettingsView::SetDictConfig(const AppConfig& cfg) {
 
 void SettingsView::OnBrowseDictDir(wxCommandEvent& WXUNUSED(event)) {
     wxString defaultDir = m_dictDirPathCtrl ? m_dictDirPathCtrl->GetValue() : wxString::FromUTF8(ConfigManager::GetDefaultDictDir());
-    wxDirDialog dirDialog(this, L"选择 StarDict 词典存放目录", defaultDir, wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+    wxDirDialog dirDialog(this, TR("settings.dlg.browse_dict_dir"), defaultDir, wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
 
     if (dirDialog.ShowModal() == wxID_OK) {
         wxString path = dirDialog.GetPath();
@@ -1863,7 +2135,7 @@ void SettingsView::OnSaveDictConfig(wxCommandEvent& WXUNUSED(event)) {
     UpdateDictListSummary();
 
     if (m_dictStatusText) {
-        m_dictStatusText->SetLabel(L"词典目录设置已保存并重新扫描！");
+        m_dictStatusText->SetLabel(TR("settings.msg.dict_saved"));
     }
 }
 
@@ -1874,7 +2146,7 @@ void SettingsView::OnReloadDicts(wxCommandEvent& WXUNUSED(event)) {
         m_renderedDictKeys.clear();
         UpdateDictListSummary();
         if (m_dictStatusText) {
-            m_dictStatusText->SetLabel(wxString::Format(L"扫描完成，已加载 %zu 本词典！", count));
+            m_dictStatusText->SetLabel(TR_FMT("settings.msg.dict_rescanned", count));
         }
     }
 }
@@ -1889,9 +2161,9 @@ void SettingsView::UpdateDictListSummary() {
 
     if (m_dictStatusBadge) {
         if (dicts.empty()) {
-            m_dictStatusBadge->SetStatus(ServerHealthState::Unconfigured, L"● 未加载词典");
+            m_dictStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.dict.badge_none"));
         } else {
-            m_dictStatusBadge->SetStatus(ServerHealthState::Ready, wxString::Format(L"● 已就绪: %zu 本词典 (%zu 词)", dicts.size(), totalWords));
+            m_dictStatusBadge->SetStatus(ServerHealthState::Ready, TR_FMT("settings.dict.badge_ready", dicts.size(), totalWords));
         }
     }
 
@@ -1943,11 +2215,11 @@ void SettingsView::UpdateDictListSummary() {
         wxStaticBitmap* infoIcon = new wxStaticBitmap(emptyBox, wxID_ANY, infoBundle);
 
         wxBoxSizer* emptyTextSizer = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* emptyTitle = new wxStaticText(emptyBox, wxID_ANY, L"暂无已识别加载的词典");
+        wxStaticText* emptyTitle = new wxStaticText(emptyBox, wxID_ANY, TR("settings.dict.empty_title"));
         emptyTitle->SetFont(ThemeFont::GetFont(FontRole::Control, true));
         emptyTitle->SetForegroundColour(palette.textSecondary);
 
-        wxStaticText* emptyDesc = new wxStaticText(emptyBox, wxID_ANY, L"请将包含 StarDict 词典（.ifo / .idx / .dict）的文件夹放入词典目录中，并点击上方「重新扫描词典」");
+        wxStaticText* emptyDesc = new wxStaticText(emptyBox, wxID_ANY, TR("settings.dict.empty_desc"));
         emptyDesc->SetFont(ThemeFont::GetFont(FontRole::Caption));
         emptyDesc->SetForegroundColour(palette.textSecondary);
 
@@ -1987,7 +2259,7 @@ void SettingsView::UpdateDictListSummary() {
 
             wxString bookTitle = wxString::FromUTF8(d.bookName);
             if (bookTitle.IsEmpty()) {
-                bookTitle = L"未命名词典";
+                bookTitle = TR("settings.dict.unnamed");
             }
             wxString titleStr = wxString::Format(L"#%zu  %s", i + 1, bookTitle);
             wxStaticText* nameText = new wxStaticText(itemCard, wxID_ANY, titleStr, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
@@ -1999,7 +2271,7 @@ void SettingsView::UpdateDictListSummary() {
 
             // 词条数字格式化（如 435,468 词）
             wxString countNumStr = FormatNumberWithCommas(d.wordCount);
-            wxString countLabel = countNumStr + L" 词";
+            wxString countLabel = TR_FMT("settings.dict.word_count_pill", countNumStr);
 
             // 词条数精致胶囊徽章（全卡片唯一保留背景色高亮）
             wxPanel* countPill = new wxPanel(itemCard, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
@@ -2060,7 +2332,7 @@ void SettingsView::UpdateDictListSummary() {
             bottomRow->Add(pathText, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6_dip);
 
             // 格式文本标签 (无背景色，自然融入卡片)
-            wxStaticText* formatLabel = new wxStaticText(itemCard, wxID_ANY, d.isDz ? L"DZ" : L"纯文本");
+            wxStaticText* formatLabel = new wxStaticText(itemCard, wxID_ANY, d.isDz ? L"DZ" : TR("settings.dict.format_plain"));
             formatLabel->SetFont(ThemeFont::GetFont(FontRole::Caption));
             formatLabel->SetForegroundColour(palette.textSecondary);
             formatLabel->SetBackgroundColour(palette.windowBg);
@@ -2080,13 +2352,13 @@ void SettingsView::UpdateDictListSummary() {
             itemCard->SetSizer(cardSizer);
 
             // 悬停提示: 显示完整文件路径及全部元数据
-            wxString fullInfoTooltip = wxString::Format(L"【%s】\n"
-                                                        L"• 词条数量: %s 词条\n"
-                                                        L"• 存储格式: %s\n"
-                                                        L"%s"
-                                                        L"• 描述文件: %s",
-                                                        bookTitle, countNumStr, (d.isDz ? L"DictZip 压缩格式 (.dz)" : L"纯文本未压缩 (.dict)"),
-                                                        (d.version.empty() ? L"" : wxString::Format(L"• 词典版本: v%s\n", wxString::FromUTF8(d.version))), wxString::FromUTF8(d.ifoPath));
+            wxString verLine = d.version.empty() ? wxString() : TR_FMT("settings.dict.tooltip_version", d.version);
+            wxString fullInfoTooltip = TR_FMT("settings.dict.tooltip",
+                                              bookTitle,
+                                              countNumStr,
+                                              d.isDz ? TR("settings.dict.format_dz_full") : TR("settings.dict.format_plain_full"),
+                                              verLine,
+                                              d.ifoPath);
             itemCard->SetToolTip(fullInfoTooltip);
             nameText->SetToolTip(fullInfoTooltip);
             pathText->SetToolTip(fullInfoTooltip);
@@ -2130,7 +2402,7 @@ void SettingsView::OnSaveLogConfig(wxCommandEvent& WXUNUSED(event)) {
     m_configManager->SaveLogConfig(saveToFile);
 
     if (m_logStatusText) {
-        m_logStatusText->SetLabel(saveToFile ? L"已开启日志文件记录！" : L"已关闭日志文件记录！");
+        m_logStatusText->SetLabel(saveToFile ? TR("settings.msg.log_enabled") : TR("settings.msg.log_disabled"));
     }
 }
 
@@ -2141,6 +2413,59 @@ void SettingsView::OnOpenLogDirFromSettings(wxCommandEvent& WXUNUSED(event)) {
         wxFileName::Mkdir(dirPath, 0777, wxPATH_MKDIR_FULL);
     }
     wxLaunchDefaultApplication(dirPath);
+}
+
+void SettingsView::PopulateUiLanguageChoice() {
+    if (!m_uiLangChoice)
+        return;
+
+    std::string curPref = I18nManager::GetInstance().GetPreference();
+    m_uiLangCodes.clear();
+    m_uiLangChoice->Clear();
+
+    m_uiLangCodes.push_back("auto");
+    m_uiLangChoice->Append(TR("settings.pref.lang.auto"));
+
+    auto langs = I18nManager::GetInstance().GetAvailableLanguages();
+    for (const auto& meta : langs) {
+        m_uiLangCodes.push_back(meta.code);
+        m_uiLangChoice->Append(wxString::FromUTF8(meta.name));
+    }
+
+    int targetSel = 0;
+    for (size_t i = 0; i < m_uiLangCodes.size(); ++i) {
+        if (m_uiLangCodes[i] == curPref) {
+            targetSel = static_cast<int>(i);
+            break;
+        }
+    }
+    m_uiLangChoice->SetSelection(targetSel);
+}
+
+void SettingsView::SetUiLanguageConfig(const AppConfig& cfg) {
+    if (!m_uiLangChoice)
+        return;
+    for (size_t i = 0; i < m_uiLangCodes.size(); ++i) {
+        if (m_uiLangCodes[i] == cfg.uiLanguage) {
+            m_uiLangChoice->SetSelection(static_cast<int>(i));
+            return;
+        }
+    }
+    m_uiLangChoice->SetSelection(0);
+}
+
+void SettingsView::OnUiLanguageChanged(wxCommandEvent& WXUNUSED(event)) {
+    if (!m_uiLangChoice)
+        return;
+    int sel = m_uiLangChoice->GetSelection();
+    if (sel < 0 || static_cast<size_t>(sel) >= m_uiLangCodes.size())
+        return;
+
+    std::string langCode = m_uiLangCodes[static_cast<size_t>(sel)];
+    if (m_configManager) {
+        m_configManager->SaveUiLanguageAsync(langCode);
+    }
+    I18nManager::GetInstance().SetLanguage(langCode);
 }
 
 void SettingsView::SetThemeConfig(const AppConfig& cfg) {

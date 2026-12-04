@@ -1,4 +1,5 @@
 #include "ImagePreviewDialog.hpp"
+#include "core/I18n.hpp"
 #include <wx/display.h>
 
 #if defined(__APPLE__)
@@ -51,7 +52,7 @@ void ImagePreviewDialog::InitUI() {
     wxBitmapBundle eyeBundle = IconManager::GetIconBundle(SVG::EYE, wxSize(16, 16), palette.accentPrimary);
     wxStaticBitmap* titleIcon = new wxStaticBitmap(m_topBar, wxID_ANY, eyeBundle);
 
-    wxStaticText* titleText = new wxStaticText(m_topBar, wxID_ANY, L"图片预览 (支持滚轮缩放 / 拖拽平移)");
+    wxStaticText* titleText = new wxStaticText(m_topBar, wxID_ANY, TR("image_preview.title"));
     titleText->SetFont(ThemeFont::GetFont(FontRole::WindowTitle));
     titleText->SetForegroundColour(palette.textPrimary);
     titleText->SetBackgroundColour(palette.sidebarBg);
@@ -61,23 +62,23 @@ void ImagePreviewDialog::InitUI() {
     m_infoText->SetForegroundColour(palette.textSecondary);
     m_infoText->SetBackgroundColour(palette.sidebarBg);
 
-    m_resetBtn = new CustomButton(m_topBar, wxID_ANY, L"1:1 重置", ButtonStyle::Secondary, wxDefaultPosition, dip(80, 28));
-    m_resetBtn->SetMinSize(dip(80, 28));
-    m_resetBtn->SetMaxSize(dip(80, 28));
-    m_resetBtn->SetToolTip(L"恢复原始缩放与居中显示");
+    m_resetBtn = new CustomButton(m_topBar, wxID_ANY, TR("image_preview.reset_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(88, 28));
+    m_resetBtn->SetMinSize(dip(88, 28));
+    m_resetBtn->SetMaxSize(dip(88, 28));
+    m_resetBtn->SetToolTip(TR("image_preview.reset_tip"));
 
     // 优雅小巧的窗口控制按钮: 最小化, 最大化/还原, 关闭
     m_minBtn = new CustomButton(m_topBar, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(30, 28));
     m_minBtn->SetIcon(SVG::MINIMIZE, dip(13, 13), palette.textSecondary);
-    m_minBtn->SetToolTip(L"最小化");
+    m_minBtn->SetToolTip(TR("image_preview.minimize_tip"));
 
     m_maxBtn = new CustomButton(m_topBar, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(30, 28));
     m_maxBtn->SetIcon(SVG::MAXIMIZE, dip(13, 13), palette.textSecondary);
-    m_maxBtn->SetToolTip(L"最大化 / 还原");
+    m_maxBtn->SetToolTip(TR("main.tooltip.maximize"));
 
     m_closeBtn = new CustomButton(m_topBar, wxID_ANY, L"", ButtonStyle::Close, wxDefaultPosition, dip(32, 28));
     m_closeBtn->SetIcon(SVG::CLOSE, dip(13, 13), palette.textSecondary);
-    m_closeBtn->SetToolTip(L"关闭窗口 (Esc)");
+    m_closeBtn->SetToolTip(TR("image_preview.close_tip"));
 
     topSizer->Add(titleIcon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
     topSizer->Add(titleText, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8_dip);
@@ -229,7 +230,7 @@ void ImagePreviewDialog::UpdateMaxButtonState() {
     auto palette = ThemeColors::GetCurrentPalette();
     bool max = IsCustomMaximized();
     m_maxBtn->SetIcon(max ? SVG::RESTORE : SVG::MAXIMIZE, dip(13, 13), palette.textSecondary);
-    m_maxBtn->SetToolTip(max ? L"还原" : L"最大化 / 还原");
+    m_maxBtn->SetToolTip(max ? TR("main.tooltip.restore") : TR("main.tooltip.maximize"));
     m_maxBtn->Refresh();
 }
 

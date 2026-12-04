@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "TextCtrl.hpp"
+#include "core/I18n.hpp"
 #include "ScrollBar.hpp"
 #include "../theme/Theme.hpp"
 #include "../../core/ClipboardHelper.hpp"
@@ -147,14 +148,14 @@ void TextCtrl::InitUI(const wxString& value, long style) {
 
 void TextCtrl::OnContextMenu(wxContextMenuEvent& WXUNUSED(event)) {
     wxMenu menu;
-    menu.Append(wxID_COPY, L"复制\tCtrl+C");
-    menu.Append(wxID_SELECTALL, L"全选\tCtrl+A");
+    menu.Append(wxID_COPY, TR("menu.copy"));
+    menu.Append(wxID_SELECTALL, TR("menu.select_all"));
 
     if (m_isEditable) {
         menu.AppendSeparator();
-        menu.Append(wxID_CUT, L"剪切\tCtrl+X");
-        menu.Append(wxID_PASTE, L"粘贴\tCtrl+V");
-        menu.Append(wxID_CLEAR, L"清空");
+        menu.Append(wxID_CUT, TR("menu.cut"));
+        menu.Append(wxID_PASTE, TR("menu.paste"));
+        menu.Append(wxID_CLEAR, TR("menu.clear"));
     }
 
     bool hasSel = false;

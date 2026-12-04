@@ -10,8 +10,10 @@ add_executable(unit_tests
     HtmlExporterTest.cpp
     VersionCheckerTest.cpp
     DocumentPipelineTest.cpp
+    I18nTest.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Logger.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Config.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/I18n.cpp
     ${CMAKE_SOURCE_DIR}/src/core/AppVersion.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ClipboardHelper.cpp
     ${CMAKE_SOURCE_DIR}/src/core/WinUIAutomationHelper.cpp

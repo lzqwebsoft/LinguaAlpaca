@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "DictView.hpp"
+#include "core/I18n.hpp"
 #include "MainFrame.hpp"
 #include "theme/IconManager.hpp"
 #include "theme/Theme.hpp"
@@ -58,7 +59,7 @@ void DictView::InitUI() {
     wxBitmapBundle titleBundle = IconManager::GetIconBundle(SVG::DICTIONARY, wxSize(24, 24), palette.accentPrimary);
     wxStaticBitmap* titleIcon = new wxStaticBitmap(m_headerPanel, wxID_ANY, titleBundle);
 
-    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, L"词典查询");
+    m_titleText = new wxStaticText(m_headerPanel, wxID_ANY, TR("dict.title"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::DisplayTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
@@ -75,12 +76,12 @@ void DictView::InitUI() {
     // 词典切换下拉框 (30% 弹性权重，与下方 m_leftSuggestCard 同宽对齐)
     m_dictChoice = new CustomChoice(m_headerPanel, wxID_ANY, wxDefaultPosition, dip(120, 38));
     m_dictChoice->SetMinSize(dip(120, 38));
-    m_dictChoice->Append(L"全部已加载词典");
+    m_dictChoice->Append(TR("dict.all_dicts"));
     m_dictChoice->SetSelection(0);
     m_dictChoice->Bind(wxEVT_CHOICE, &DictView::OnDictChoiceSelected, this);
 
     // 现代圆角搜索输入框（内嵌搜索图标与实时清除 x 按钮）
-    m_searchBox = new CustomInputBox(m_headerPanel, wxID_ANY, L"", L"输入要查询的单词或短语，按回车检索...", wxDefaultPosition, wxSize(-1, 38_dip));
+    m_searchBox = new CustomInputBox(m_headerPanel, wxID_ANY, L"", TR("dict.search_placeholder"), wxDefaultPosition, wxSize(-1, 38_dip));
     m_searchBox->SetPrefixIcon(SVG::BROWSE, dip(16, 16));
     m_searchBox->Bind(wxEVT_TEXT, &DictView::OnSearchTextChanged, this);
     m_searchBox->Bind(wxEVT_TEXT_ENTER, &DictView::OnSearchTextEnter, this);
@@ -90,7 +91,7 @@ void DictView::InitUI() {
     });
 
     // 检索按钮
-    m_searchBtn = new CustomButton(m_headerPanel, wxID_ANY, L"查询", ButtonStyle::Primary, wxDefaultPosition, dip(90, 38));
+    m_searchBtn = new CustomButton(m_headerPanel, wxID_ANY, TR("dict.search_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(96, 38));
     m_searchBtn->SetIcon(SVG::BROWSE, dip(16, 16), *wxWHITE);
     m_searchBtn->Bind(wxEVT_BUTTON, &DictView::OnSearchClicked, this);
 
@@ -156,7 +157,7 @@ void DictView::InitUI() {
     wxBitmapBundle suggestIconBundle = IconManager::GetIconBundle(SVG::BROWSE, wxSize(16, 16), palette.accentPrimary);
     m_suggestIcon = new wxStaticBitmap(m_suggestHeaderBar, wxID_ANY, suggestIconBundle);
 
-    m_suggestTitle = new wxStaticText(m_suggestHeaderBar, wxID_ANY, L"联想词列表");
+    m_suggestTitle = new wxStaticText(m_suggestHeaderBar, wxID_ANY, TR("dict.suggest_title"));
     m_suggestTitle->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
     m_suggestTitle->SetForegroundColour(palette.textPrimary);
     m_suggestTitle->SetBackgroundColour(palette.cardBg);
@@ -209,7 +210,7 @@ void DictView::InitUI() {
     wxBitmapBundle resultIconBundle = IconManager::GetIconBundle(SVG::TEXT, wxSize(16, 16), palette.accentPrimary);
     m_resultIcon = new wxStaticBitmap(m_wordHeaderBar, wxID_ANY, resultIconBundle);
 
-    m_headwordText = new wxStaticText(m_wordHeaderBar, wxID_ANY, L"输入单词开始查询");
+    m_headwordText = new wxStaticText(m_wordHeaderBar, wxID_ANY, TR("dict.headword_placeholder"));
     m_headwordText->SetFont(ThemeFont::MakeFont(16, wxFONTWEIGHT_BOLD));
     m_headwordText->SetForegroundColour(palette.textPrimary);
     m_headwordText->SetBackgroundColour(palette.cardBg);
@@ -219,12 +220,12 @@ void DictView::InitUI() {
     m_phoneticText->SetForegroundColour(palette.accentPrimary);
     m_phoneticText->SetBackgroundColour(palette.cardBg);
 
-    m_speakBtn = new CustomButton(m_wordHeaderBar, wxID_ANY, L"发音", ButtonStyle::Secondary, wxDefaultPosition, dip(74, 30));
+    m_speakBtn = new CustomButton(m_wordHeaderBar, wxID_ANY, TR("dict.speak_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(82, 30));
     m_speakBtn->SetIcon(SVG::SPEAKER, dip(14, 14));
     m_speakBtn->Bind(wxEVT_BUTTON, &DictView::OnSpeakClicked, this);
     m_speakBtn->Hide();
 
-    m_copyBtn = new CustomButton(m_wordHeaderBar, wxID_ANY, L"复制释义", ButtonStyle::Secondary, wxDefaultPosition, dip(96, 30));
+    m_copyBtn = new CustomButton(m_wordHeaderBar, wxID_ANY, TR("dict.copy_def_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(112, 30));
     m_copyBtn->SetIcon(SVG::COPY, dip(14, 14));
     m_copyBtn->Bind(wxEVT_BUTTON, &DictView::OnCopyClicked, this);
     m_copyBtn->Hide();
@@ -267,17 +268,15 @@ void DictView::InitUI() {
     wxBitmapBundle emptyBundle = IconManager::GetIconBundle(SVG::DICTIONARY, wxSize(48, 48), palette.textSecondary);
     m_emptyIcon = new wxStaticBitmap(m_emptyStateCard, wxID_ANY, emptyBundle);
 
-    m_emptyTitle = new wxStaticText(m_emptyStateCard, wxID_ANY, L"欢迎使用 StarDict 本地词典");
+    m_emptyTitle = new wxStaticText(m_emptyStateCard, wxID_ANY, TR("dict.welcome_title"));
     m_emptyTitle->SetFont(ThemeFont::GetFont(FontRole::SectionTitle));
     m_emptyTitle->SetForegroundColour(palette.textPrimary);
 
-    m_emptyDesc = new wxStaticText(m_emptyStateCard, wxID_ANY,
-                                   L"在上方输入框中输入英文或中文单词，即可快速查询本地 StarDict 词典的详细释义与音标。\n"
-                                   L"如未加载词典，请前往【设置 -> 词典设置】指定 StarDict 词典目录。");
+    m_emptyDesc = new wxStaticText(m_emptyStateCard, wxID_ANY, TR("dict.welcome_desc"));
     m_emptyDesc->SetFont(ThemeFont::GetFont(FontRole::Body));
     m_emptyDesc->SetForegroundColour(palette.textSecondary);
 
-    m_goToSettingsBtn = new CustomButton(m_emptyStateCard, wxID_ANY, L"前往词典设置", ButtonStyle::Primary, wxDefaultPosition, dip(160, 38));
+    m_goToSettingsBtn = new CustomButton(m_emptyStateCard, wxID_ANY, TR("dict.go_settings_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(176, 38));
     m_goToSettingsBtn->SetIcon(SVG::SETTINGS, dip(16, 16), *wxWHITE);
     m_goToSettingsBtn->Bind(wxEVT_BUTTON, &DictView::OnGoToSettingsClicked, this);
 
@@ -308,6 +307,20 @@ void DictView::InitUI() {
     m_theme.BindIcon(m_suggestIcon, SVG::BROWSE, wxSize(16, 16));
     m_theme.BindIcon(m_resultIcon, SVG::TEXT, wxSize(16, 16));
 
+    m_i18n.BindLabel(m_titleText, "dict.title");
+    m_i18n.BindHint(m_searchBox, "dict.search_placeholder");
+    m_i18n.BindLabel(m_searchBtn, "dict.search_btn");
+    m_i18n.BindLabel(m_suggestTitle, "dict.suggest_title");
+    m_i18n.BindLabel(m_speakBtn, "dict.speak_btn");
+    m_i18n.BindLabel(m_copyBtn, "dict.copy_def_btn");
+    m_i18n.BindLabel(m_goToSettingsBtn, "dict.go_settings_btn");
+    m_i18n.BindAction([this]() {
+        RefreshDictList();
+        if (!m_currentWord.empty() && m_lastSearchResults.empty() && m_definitionCtrl) {
+            m_definitionCtrl->SetValue(TR("dict.not_found"));
+        }
+    });
+
     SetSizer(m_mainSizer);
     Layout();
 }
@@ -321,24 +334,28 @@ void DictView::RefreshDictList() {
     size_t totalWords = m_dictEngine->GetTotalWordCount();
 
     if (count == 0) {
-        m_dictCountBadge->SetStatus(ServerHealthState::Unconfigured, "未加载词典");
+        m_dictCountBadge->SetStatus(ServerHealthState::Unconfigured, TR("dict.badge.none"));
     } else {
-        std::string badgeText = std::to_string(count) + " 本词典 (" + std::to_string(totalWords) + " 词)";
-        m_dictCountBadge->SetStatus(ServerHealthState::Ready, badgeText);
+        m_dictCountBadge->SetStatus(ServerHealthState::Ready, TR_FMT("dict.badge.loaded", count, totalWords));
     }
 
     // 刷新下拉框选项
+    int prevSel = m_dictChoice->GetSelection();
     m_dictChoice->Clear();
-    m_dictChoice->Append(L"全部已加载词典");
+    m_dictChoice->Append(TR("dict.all_dicts"));
     for (const auto& dict : m_cachedDictInfos) {
         wxString name = wxString::FromUTF8(dict.bookName);
         if (dict.wordCount > 0) {
-            name += wxString::Format(L" (%u 词)", dict.wordCount);
+            name += TR_FMT("dict.word_count_suffix", dict.wordCount);
         }
         m_dictChoice->Append(name);
     }
-    m_dictChoice->SetSelection(0);
-    m_currentSelectedDictId.clear();
+    if (prevSel >= 0 && prevSel < static_cast<int>(m_dictChoice->GetCount())) {
+        m_dictChoice->SetSelection(prevSel);
+    } else {
+        m_dictChoice->SetSelection(0);
+        m_currentSelectedDictId.clear();
+    }
 
     UpdateEmptyStateView(count > 0, !m_currentWord.empty(), m_definitionCtrl && !m_definitionCtrl->GetValue().empty());
 }
@@ -479,7 +496,7 @@ void DictView::DoSearch(const std::string& word) {
         m_phoneticText->SetLabel(L"");
         m_speakBtn->Hide();
         m_copyBtn->Hide();
-        m_definitionCtrl->SetValue(L"未在已加载词典中检索到该单词的释义。\n\n提示：\n1. 请检查拼写是否正确\n2. 可尝试在【设置 -> 词典设置】中添加更多 StarDict 词典文件。");
+        m_definitionCtrl->SetValue(TR("dict.not_found"));
         UpdateEmptyStateView(m_dictEngine->HasDictionaries(), true, false);
         return;
     }
@@ -598,19 +615,18 @@ void DictView::UpdateEmptyStateView(bool hasDictionaries, bool hasSearched, bool
         m_leftSuggestCard->Hide();
         m_rightResultCard->Hide();
         m_emptyStateCard->Show();
-        m_emptyTitle->SetLabel(L"未检测到本地 StarDict 词典");
-        m_emptyDesc->SetLabel(L"系统尚未在词典目录中检测到任何 StarDict 格式词典（.ifo / .idx / .dict 或 .dict.dz）。\n"
-                              L"请点击下方按钮前往【设置 -> 词典设置】指定包含词典的目录。");
+        m_emptyTitle->SetLabel(TR("dict.empty_title"));
+        m_emptyDesc->SetLabel(TR("dict.empty_desc"));
         m_goToSettingsBtn->Show();
     } else if (!hasSearched) {
         m_leftSuggestCard->Show();
         m_rightResultCard->Show();
         m_emptyStateCard->Hide();
-        m_headwordText->SetLabel(L"输入单词开始查询");
+        m_headwordText->SetLabel(TR("dict.headword_placeholder"));
         m_phoneticText->SetLabel(L"");
         m_speakBtn->Hide();
         m_copyBtn->Hide();
-        m_definitionCtrl->SetValue(L"在上方搜索栏输入英文或中文，支持即时联想候选词。\n点击左侧候选词列表可直接查看详细释义。");
+        m_definitionCtrl->SetValue(TR("dict.idle_hint"));
     } else {
         m_leftSuggestCard->Show();
         m_rightResultCard->Show();
@@ -630,6 +646,17 @@ void DictView::UpdateTheme() {
     }
 
     Refresh();
+}
+
+void DictView::ApplyLanguage() {
+    m_i18n.Apply(this);
+    if (m_headerPanel) {
+        m_headerPanel->Layout();
+        m_headerPanel->Refresh();
+    }
+    if (m_wordHeaderBar) {
+        m_wordHeaderBar->Layout();
+    }
 }
 
 } // namespace LinguaAlpaca::UI

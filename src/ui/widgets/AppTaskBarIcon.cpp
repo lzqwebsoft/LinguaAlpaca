@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "AppTaskBarIcon.hpp"
+#include "core/I18n.hpp"
 #include "../MainFrame.hpp"
 #include "../theme/IconManager.hpp"
 
@@ -11,15 +12,7 @@ namespace LinguaAlpaca::UI {
 
 AppTaskBarIcon::AppTaskBarIcon(MainFrame* mainFrame)
     : m_mainFrame(mainFrame) {
-    wxBitmapBundle bundle = IconManager::GetAppStatusBarBundle();
-    if (bundle.IsOk()) {
-        SetIcon(bundle, L"译灵驼 · LinguaAlpaca");
-    } else {
-        wxIcon icon = IconManager::GetAppIcon(wxSize(32, 32));
-        if (icon.IsOk()) {
-            SetIcon(icon, L"译灵驼 · LinguaAlpaca");
-        }
-    }
+    UpdateLanguage();
 
     Bind(wxEVT_TASKBAR_LEFT_UP, &AppTaskBarIcon::OnLeftClick, this);
     Bind(wxEVT_TASKBAR_LEFT_DCLICK, &AppTaskBarIcon::OnLeftClick, this);
@@ -27,11 +20,23 @@ AppTaskBarIcon::AppTaskBarIcon(MainFrame* mainFrame)
     Bind(wxEVT_MENU, &AppTaskBarIcon::OnExit, this, ID_TRAY_EXIT);
 }
 
+void AppTaskBarIcon::UpdateLanguage() {
+    wxBitmapBundle bundle = IconManager::GetAppStatusBarBundle();
+    if (bundle.IsOk()) {
+        SetIcon(bundle, TR("app.title"));
+    } else {
+        wxIcon icon = IconManager::GetAppIcon(wxSize(32, 32));
+        if (icon.IsOk()) {
+            SetIcon(icon, TR("app.title"));
+        }
+    }
+}
+
 wxMenu* AppTaskBarIcon::CreatePopupMenu() {
     wxMenu* menu = new wxMenu();
-    menu->Append(ID_TRAY_SHOW, L"显示主界面");
+    menu->Append(ID_TRAY_SHOW, TR("tray.show"));
     menu->AppendSeparator();
-    menu->Append(ID_TRAY_EXIT, L"退出");
+    menu->Append(ID_TRAY_EXIT, TR("tray.exit"));
     return menu;
 }
 

@@ -331,13 +331,14 @@ private:
     }
 
     static const char* GetAutoIconForLabel(const wxString& label) {
-        if (label.Find(L"浅色") != wxNOT_FOUND || label.Find(L"日间") != wxNOT_FOUND) {
+        wxString lower = label.Lower();
+        if (label.Find(L"浅色") != wxNOT_FOUND || label.Find(L"日间") != wxNOT_FOUND || lower.Find(L"light") != wxNOT_FOUND) {
             return SVG::SUN;
         }
-        if (label.Find(L"暗色") != wxNOT_FOUND || label.Find(L"夜间") != wxNOT_FOUND || label.Find(L"深色") != wxNOT_FOUND) {
+        if (label.Find(L"暗色") != wxNOT_FOUND || label.Find(L"夜间") != wxNOT_FOUND || label.Find(L"深色") != wxNOT_FOUND || lower.Find(L"dark") != wxNOT_FOUND) {
             return SVG::MOON;
         }
-        if (label.Find(L"跟随系统") != wxNOT_FOUND || label.Find(L"系统外观") != wxNOT_FOUND) {
+        if (label.Find(L"跟随系统") != wxNOT_FOUND || label.Find(L"系统外观") != wxNOT_FOUND || lower.Find(L"system") != wxNOT_FOUND) {
             return SVG::SETTINGS;
         }
         return nullptr;

@@ -1,4 +1,5 @@
 #include "TextView.hpp"
+#include "core/I18n.hpp"
 #include "core/ClipboardHelper.hpp"
 #include "core/SelectionService.hpp"
 #include "core/WinTtsHelper.hpp"
@@ -53,7 +54,7 @@ void TextView::InitUI() {
     wxBitmapBundle titleBundle = IconManager::GetIconBundle(SVG::TEXT, wxSize(22, 22), palette.accentPrimary);
     wxStaticBitmap* titleIcon = new wxStaticBitmap(this, wxID_ANY, titleBundle);
 
-    m_titleText = new wxStaticText(this, wxID_ANY, L"文本翻译");
+    m_titleText = new wxStaticText(this, wxID_ANY, TR("text.title"));
     m_titleText->SetFont(ThemeFont::GetFont(FontRole::DisplayTitle));
     m_titleText->SetForegroundColour(palette.textPrimary);
 
@@ -70,18 +71,18 @@ void TextView::InitUI() {
         }
     });
 
-    m_permSettingsBtn = new CustomButton(this, wxID_ANY, L"去授权", ButtonStyle::Secondary, wxDefaultPosition, dip(80, 28));
+    m_permSettingsBtn = new CustomButton(this, wxID_ANY, TR("text.perm.grant_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(90, 28));
     m_permSettingsBtn->SetIcon(SVG::SETTINGS, dip(14, 14));
-    m_permSettingsBtn->SetToolTip(L"打开系统设置以授予辅助功能权限，以开启全局划词翻译与选区取词");
+    m_permSettingsBtn->SetToolTip(TR("text.perm.grant_tip"));
     m_permSettingsBtn->Hide();
 
     m_permSettingsBtn->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
         SelectionService::OpenAccessibilitySettings();
     });
 
-    m_permRestartBtn = new CustomButton(this, wxID_ANY, L"重启生效", ButtonStyle::Green, wxDefaultPosition, dip(86, 28));
+    m_permRestartBtn = new CustomButton(this, wxID_ANY, TR("text.perm.restart_btn"), ButtonStyle::Green, wxDefaultPosition, dip(105, 28));
     m_permRestartBtn->SetIcon(SVG::REPLACE, dip(14, 14), *wxWHITE);
-    m_permRestartBtn->SetToolTip(L"辅助功能权限已允许！点击立即重启应用以重新加载 Ad-hoc 签名授权凭据并激活划词服务");
+    m_permRestartBtn->SetToolTip(TR("text.perm.restart_tip"));
     m_permRestartBtn->Hide();
 
     m_permRestartBtn->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
@@ -130,8 +131,8 @@ void TextView::InitUI() {
 
     // 3. 原文与译文卡片区
     wxBoxSizer* cardsSizer = new wxBoxSizer(wxHORIZONTAL);
-    m_sourceCard = new CardPanel(this, L"原文", false);
-    m_sourceCard->AddToolIcon(1, SVG::SPEAKER, L"朗读原文", [this]() {
+    m_sourceCard = new CardPanel(this, TR("text.source_card"), false);
+    m_sourceCard->AddToolIcon(1, SVG::SPEAKER, TR("text.speak_source"), [this]() {
         if (!m_sourceCard || !m_sourceCard->GetTextCtrl())
             return;
         wxString text = m_sourceCard->GetTextCtrl()->GetValue();
@@ -140,13 +141,13 @@ void TextView::InitUI() {
         LanguageCode srcLang = m_langSelector ? m_langSelector->GetSourceLanguage() : LanguageCode::AutoDetect;
         WinTtsHelper::GetInstance().Speak(text.ToStdWstring(), srcLang);
     });
-    m_sourceCard->AddToolIcon(2, SVG::PASTE, L"粘贴文本", [this]() {
+    m_sourceCard->AddToolIcon(2, SVG::PASTE, TR("text.paste_source"), [this]() {
         std::string text = ClipboardHelper::GetClipboardText();
         if (!text.empty()) {
             m_sourceCard->GetTextCtrl()->SetValue(wxString::FromUTF8(text));
         }
     });
-    m_sourceCard->AddToolIcon(3, SVG::CLEAR, L"清空原文", [this]() {
+    m_sourceCard->AddToolIcon(3, SVG::CLEAR, TR("text.clear_source"), [this]() {
         WinTtsHelper::GetInstance().Stop();
         m_sourceCard->GetTextCtrl()->Clear();
         m_sourceCard->SetCharacterCount(0);
@@ -155,8 +156,8 @@ void TextView::InitUI() {
     m_sourceCard->GetTextCtrl()->SetValue(L"Hello, welcome to LinguaAlpaca Translator!");
     m_sourceCard->SetCharacterCount(43);
 
-    m_targetCard = new CardPanel(this, L"译文", true);
-    m_targetCard->AddToolIcon(1, SVG::SPEAKER, L"朗读译文", [this]() {
+    m_targetCard = new CardPanel(this, TR("text.target_card"), true);
+    m_targetCard->AddToolIcon(1, SVG::SPEAKER, TR("text.speak_target"), [this]() {
         if (!m_targetCard || !m_targetCard->GetTextCtrl())
             return;
         wxString text = m_targetCard->GetTextCtrl()->GetValue();
@@ -165,7 +166,7 @@ void TextView::InitUI() {
         LanguageCode tgtLang = m_langSelector ? m_langSelector->GetTargetLanguage() : LanguageCode::Chinese;
         WinTtsHelper::GetInstance().Speak(text.ToStdWstring(), tgtLang);
     });
-    m_targetCard->AddToolIcon(2, SVG::COPY, L"复制译文", [this]() {
+    m_targetCard->AddToolIcon(2, SVG::COPY, TR("text.copy_target"), [this]() {
         wxString text = m_targetCard->GetTextCtrl()->GetValue();
         if (!text.IsEmpty()) {
             ClipboardHelper::SetClipboardText(text.ToUTF8().data());
@@ -183,19 +184,19 @@ void TextView::InitUI() {
     // 4. 底部操作按钮栏
     wxBoxSizer* bottomSizer = new wxBoxSizer(wxHORIZONTAL);
 
-    m_translateBtn = new CustomButton(this, wxID_ANY, L"翻译", ButtonStyle::Primary, wxDefaultPosition, dip(110, 42));
+    m_translateBtn = new CustomButton(this, wxID_ANY, TR("text.btn.translate"), ButtonStyle::Primary, wxDefaultPosition, dip(120, 42));
     m_translateBtn->SetIcon(SVG::TRANSLATE, dip(16, 16), *wxWHITE);
 
-    m_stopBtn = new CustomButton(this, wxID_ANY, L"中断翻译", ButtonStyle::Danger, wxDefaultPosition, dip(130, 42));
+    m_stopBtn = new CustomButton(this, wxID_ANY, TR("text.btn.stop"), ButtonStyle::Danger, wxDefaultPosition, dip(130, 42));
     m_stopBtn->SetIcon(SVG::STOP, dip(16, 16), *wxWHITE);
 
-    m_clearBtn = new CustomButton(this, wxID_ANY, L"清空", ButtonStyle::Secondary, wxDefaultPosition, dip(100, 42));
+    m_clearBtn = new CustomButton(this, wxID_ANY, TR("common.clear"), ButtonStyle::Secondary, wxDefaultPosition, dip(100, 42));
     m_clearBtn->SetIcon(SVG::CLEAR, dip(16, 16));
 
-    m_swapBtn = new CustomButton(this, wxID_ANY, L"交换", ButtonStyle::Secondary, wxDefaultPosition, dip(100, 42));
+    m_swapBtn = new CustomButton(this, wxID_ANY, TR("text.btn.swap"), ButtonStyle::Secondary, wxDefaultPosition, dip(100, 42));
     m_swapBtn->SetIcon(SVG::SWAP, dip(16, 16));
 
-    m_copyBtn = new CustomButton(this, wxID_ANY, L"复制译文", ButtonStyle::Green, wxDefaultPosition, dip(120, 42));
+    m_copyBtn = new CustomButton(this, wxID_ANY, TR("text.btn.copy_target"), ButtonStyle::Green, wxDefaultPosition, dip(130, 42));
     m_copyBtn->SetIcon(SVG::COPY, dip(16, 16), *wxWHITE);
 
     m_stopBtn->Hide();
@@ -211,6 +212,29 @@ void TextView::InitUI() {
 
     m_theme.BindText(TextRole::Primary, m_titleText);
     m_theme.BindBg(BgRole::Card, false, m_langPanel);
+
+    m_i18n.BindLabel(m_titleText, "text.title");
+    m_i18n.BindLabel(m_permSettingsBtn, "text.perm.grant_btn");
+    m_i18n.BindTooltip(m_permSettingsBtn, "text.perm.grant_tip");
+    m_i18n.BindLabel(m_permRestartBtn, "text.perm.restart_btn");
+    m_i18n.BindTooltip(m_permRestartBtn, "text.perm.restart_tip");
+    m_i18n.BindLabel(m_translateBtn, "text.btn.translate");
+    m_i18n.BindLabel(m_stopBtn, "text.btn.stop");
+    m_i18n.BindLabel(m_clearBtn, "common.clear");
+    m_i18n.BindLabel(m_swapBtn, "text.btn.swap");
+    m_i18n.BindLabel(m_copyBtn, "text.btn.copy_target");
+    m_i18n.BindCustom(m_sourceCard, [](CardPanel* c) {
+        c->SetTitle(TR("text.source_card"));
+        c->SetToolIconTooltip(1, TR("text.speak_source"));
+        c->SetToolIconTooltip(2, TR("text.paste_source"));
+        c->SetToolIconTooltip(3, TR("text.clear_source"));
+    });
+    m_i18n.BindCustom(m_targetCard, [](CardPanel* c) {
+        c->SetTitle(TR("text.target_card"));
+        c->SetToolIconTooltip(1, TR("text.speak_target"));
+        c->SetToolIconTooltip(2, TR("text.copy_target"));
+    });
+    m_i18n.BindAction([this]() { UpdateStatusBadge(); });
 
     SetSizer(mainSizer);
     Layout();
@@ -238,20 +262,20 @@ void TextView::UpdateStatusBadge() {
     wxString label;
     switch (info.state) {
     case ServerHealthState::Ready:
-        label = L"●  监听中";
+        label = TR("status.listening");
         break;
     case ServerHealthState::Loading:
-        label = L"●  正在加载模型...";
+        label = TR("status.loading_model");
         break;
     case ServerHealthState::Unconfigured:
-        label = L"●  翻译模型未配置";
+        label = TR("status.trans_unconfigured");
         break;
     case ServerHealthState::Offline:
-        label = L"●  服务离线";
+        label = TR("status.offline");
         break;
     case ServerHealthState::Error:
     default:
-        label = L"●  服务异常";
+        label = TR("status.error");
         break;
     }
 
@@ -280,7 +304,7 @@ void TextView::UpdateStatusBadge() {
             wxColour border = isDark ? wxColour(234, 88, 12, 140) : wxColour(254, 215, 170);
 
             if (m_permBadge) {
-                m_permBadge->SetStatus(L"●  划词辅助功能未授权", fg, bg, border);
+                m_permBadge->SetStatus(TR("text.perm.not_granted"), fg, bg, border);
                 if (!m_permBadge->IsShown()) {
                     m_permBadge->Show(true);
                     layoutNeeded = true;
@@ -305,7 +329,7 @@ void TextView::UpdateStatusBadge() {
             wxColour border = isDark ? wxColour(59, 130, 246, 140) : wxColour(191, 219, 254);
 
             if (m_permBadge) {
-                m_permBadge->SetStatus(L"●  权限已开 (需重启)", fg, bg, border);
+                m_permBadge->SetStatus(TR("text.perm.needs_restart"), fg, bg, border);
                 if (!m_permBadge->IsShown()) {
                     m_permBadge->Show(true);
                     layoutNeeded = true;
@@ -378,6 +402,10 @@ void TextView::UpdateTheme() {
     Refresh();
 }
 
+void TextView::ApplyLanguage() {
+    m_i18n.Apply(this);
+}
+
 void TextView::SetSourceText(const wxString& text) {
     if (m_sourceCard && m_sourceCard->GetTextCtrl()) {
         m_sourceCard->GetTextCtrl()->SetValue(text);
@@ -403,7 +431,7 @@ void TextView::OnTranslateClicked(wxCommandEvent& WXUNUSED(event)) {
     }
 
     if (!m_modelManager) {
-        m_targetCard->GetTextCtrl()->SetValue(L"错误: 模型服务管理器未初始化");
+        m_targetCard->GetTextCtrl()->SetValue(TR("text.err.manager_uninit"));
         return;
     }
 
@@ -412,7 +440,7 @@ void TextView::OnTranslateClicked(wxCommandEvent& WXUNUSED(event)) {
     // 1. 清空译文框并显示准备启动中提示
     m_targetCard->GetTextCtrl()->Clear();
     m_targetCard->SetCharacterCount(0);
-    m_targetCard->GetTextCtrl()->SetValue(L"正在启动/检查翻译模型，请稍候...");
+    m_targetCard->GetTextCtrl()->SetValue(TR("text.msg.starting_model"));
 
     // 2. 切换 UI 状态：显示红色的 [⏹ 中断翻译] 按钮，禁用 [▶ 翻译] 按钮
     m_stopBtn->Show();
@@ -422,7 +450,7 @@ void TextView::OnTranslateClicked(wxCommandEvent& WXUNUSED(event)) {
     // 3. 异步确保翻译模型已装载就绪，再执行流式翻译
     m_modelManager->EnsureModelAsync(TargetModelType::Translation, BindUi([this](const std::string& statusMsg) {
                                          if (m_targetCard && m_targetCard->GetTextCtrl()) {
-                                             m_targetCard->GetTextCtrl()->SetValue(L"正在加载翻译模型: " + wxString::FromUTF8(statusMsg) + L"\n请稍候...");
+                                             m_targetCard->GetTextCtrl()->SetValue(TR_FMT("text.msg.loading_model", statusMsg));
                                          }
                                          UpdateStatusBadge();
                                      }),
@@ -435,8 +463,7 @@ void TextView::OnTranslateClicked(wxCommandEvent& WXUNUSED(event)) {
                                              Layout();
 
                                              if (m_targetCard && m_targetCard->GetTextCtrl()) {
-                                                 m_targetCard->GetTextCtrl()->SetValue(L"翻译模型未就绪: " + wxString::FromUTF8(info.message) +
-                                                                                       L"\n\n请先前往「系统设置」检查并配置翻译模型文件路径。");
+                                                 m_targetCard->GetTextCtrl()->SetValue(TR_FMT("text.err.model_not_ready", info.message));
                                              }
                                              UpdateStatusBadge();
                                          } else {
@@ -453,7 +480,7 @@ void TextView::DoExecuteTranslation(const std::string& text, LanguageCode srcLan
             m_translateBtn->Enable();
         Layout();
         if (m_targetCard && m_targetCard->GetTextCtrl()) {
-            m_targetCard->GetTextCtrl()->SetValue(L"错误: 模型服务管理器未初始化");
+            m_targetCard->GetTextCtrl()->SetValue(TR("text.err.manager_uninit"));
         }
         return;
     }
@@ -489,10 +516,10 @@ void TextView::DoExecuteTranslation(const std::string& text, LanguageCode srcLan
                                                      m_targetCard->GetTextCtrl()->SetMarkdown(fullText);
                                                      m_targetCard->SetCharacterCount(wxString::FromUTF8(fullText).Length());
                                                  } else if (!error.empty()) {
-                                                     if (error == "已取消") {
-                                                         m_targetCard->GetTextCtrl()->AppendText(L"\n\n[⏹ 翻译已被用户中断]");
+                                                     if (error == "已取消" || error == TR_STD("common.cancelled")) {
+                                                         m_targetCard->GetTextCtrl()->AppendText(TR("text.msg.interrupted"));
                                                      } else {
-                                                         m_targetCard->GetTextCtrl()->SetValue(wxString::FromUTF8("翻译出错: " + error));
+                                                         m_targetCard->GetTextCtrl()->SetValue(TR_FMT("text.err.translate_failed", error));
                                                      }
                                                  }
                                              }));
@@ -529,7 +556,7 @@ void TextView::OnCopyTargetClicked(wxCommandEvent& WXUNUSED(event)) {
         return;
 
     if (ClipboardHelper::SetClipboardText(text.ToUTF8().data())) {
-        wxMessageBox(L"译文已成功复制到剪贴板！", L"提示", wxOK | wxICON_INFORMATION, this);
+        wxMessageBox(TR("text.msg.copied"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
     }
 }
 

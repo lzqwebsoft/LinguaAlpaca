@@ -3,6 +3,7 @@
 #include <vector>
 #include <functional>
 #include "../theme/Theme.hpp"
+#include "../i18n/ILocalizable.hpp"
 
 namespace LinguaAlpaca::UI {
 
@@ -10,13 +11,16 @@ wxDECLARE_EVENT(EVT_SIDEBAR_NAV_CHANGED, wxCommandEvent);
 
 struct SidebarNavItem {
     int id;
+    std::string labelKey;
     wxString label;
     const char* svgContent;
 };
 
-class SidebarNav : public wxPanel {
+class SidebarNav : public wxPanel, public ILocalizable {
 public:
     SidebarNav(wxWindow* parent, wxWindowID id = wxID_ANY);
+
+    void ApplyLanguage() override;
 
     void SetActiveItem(int index);
     int GetActiveItem() const { return m_selectedIndex; }

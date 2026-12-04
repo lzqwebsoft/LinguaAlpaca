@@ -93,6 +93,8 @@ set(CORE_SOURCES
     src/core/Logger.cpp
     src/core/Config.hpp
     src/core/Config.cpp
+    src/core/I18n.hpp
+    src/core/I18n.cpp
     src/core/AppVersion.hpp
     src/core/AppVersion.cpp
     src/core/ClipboardHelper.hpp
@@ -148,6 +150,8 @@ set(UI_SOURCES
     src/ui/theme/Theme.hpp
     src/ui/theme/IThemeable.hpp
     src/ui/theme/ThemeBinder.hpp
+    src/ui/i18n/ILocalizable.hpp
+    src/ui/i18n/I18nBinder.hpp
     src/ui/theme/Layout.hpp
     src/ui/theme/AppIcons.hpp
     src/ui/theme/IconManager.hpp

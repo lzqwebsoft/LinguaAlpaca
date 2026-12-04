@@ -1,4 +1,5 @@
 #include "LanguageBar.hpp"
+#include "core/I18n.hpp"
 #include "../theme/Theme.hpp"
 #include "../theme/IconManager.hpp"
 
@@ -18,37 +19,29 @@ void LanguageBar::InitUI() {
     SetBackgroundColour(palette.cardBg);
 
     // 源语言标签与下拉框
-    m_srcLabel = new wxStaticText(this, wxID_ANY, L"源语言");
+    m_srcLabel = new wxStaticText(this, wxID_ANY, TR("langbar.source"));
     m_srcLabel->SetFont(ThemeFont::GetFont(FontRole::Control, true));
     m_srcLabel->SetForegroundColour(palette.textSecondary);
 
     m_sourceChoice = new CustomChoice(this, wxID_ANY, wxDefaultPosition, dip(120, 32));
     
     // 目标语言标签与下拉框
-    m_targetLabel = new wxStaticText(this, wxID_ANY, L"目标语言");
+    m_targetLabel = new wxStaticText(this, wxID_ANY, TR("langbar.target"));
     m_targetLabel->SetFont(ThemeFont::GetFont(FontRole::Control, true));
     m_targetLabel->SetForegroundColour(palette.textSecondary);
 
     m_targetChoice = new CustomChoice(this, wxID_ANY, wxDefaultPosition, dip(120, 32));
 
     // 填充语言列表
-    const auto& languages = LanguageHelper::GetSupportedLanguages();
-    for (const auto& lang : languages) {
-        wxString name = wxString::FromUTF8(lang.displayName);
-        m_sourceChoice->Append(name);
-        if (lang.code != LanguageCode::AutoDetect) {
-            m_targetChoice->Append(name);
-        }
-    }
-
-    m_sourceChoice->SetStringSelection(L"自动检测");
-    m_targetChoice->SetStringSelection(L"中文");
+    PopulateLanguageChoices();
+    SetSourceLanguage(LanguageCode::AutoDetect);
+    SetTargetLanguage(LanguageCode::Chinese);
 
     // 交换按钮 (SVG Swap)
     m_swapBtn = new CustomButton(this, wxID_ANY, L"", ButtonStyle::Secondary, wxDefaultPosition, dip(36, 30));
     m_swapBtn->SetForceBorder(true);
     m_swapBtn->SetIcon(SVG::SWAP, dip(16, 16));
-    m_swapBtn->SetToolTip(L"互换源语言与目标语言");
+    m_swapBtn->SetToolTip(TR("langbar.swap_tip"));
 
     mainSizer->Add(m_srcLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 10_dip);
     mainSizer->Add(m_sourceChoice, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
@@ -86,20 +79,71 @@ void LanguageBar::UpdateTheme() {
     Refresh();
 }
 
+void LanguageBar::PopulateLanguageChoices() {
+    m_sourceCodes.clear();
+    m_targetCodes.clear();
+    m_sourceChoice->Clear();
+    m_targetChoice->Clear();
+
+    const auto& languages = LanguageHelper::GetSupportedLanguages();
+    for (const auto& lang : languages) {
+        wxString name = TR_LANG(lang.code);
+        m_sourceChoice->Append(name);
+        m_sourceCodes.push_back(lang.code);
+        if (lang.code != LanguageCode::AutoDetect) {
+            m_targetChoice->Append(name);
+            m_targetCodes.push_back(lang.code);
+        }
+    }
+}
+
+void LanguageBar::ApplyLanguage() {
+    LanguageCode prevSrc = GetSourceLanguage();
+    LanguageCode prevTgt = GetTargetLanguage();
+
+    if (m_srcLabel) m_srcLabel->SetLabel(TR("langbar.source"));
+    if (m_targetLabel) m_targetLabel->SetLabel(TR("langbar.target"));
+    if (m_swapBtn) m_swapBtn->SetToolTip(TR("langbar.swap_tip"));
+
+    PopulateLanguageChoices();
+    SetSourceLanguage(prevSrc);
+    SetTargetLanguage(prevTgt);
+    Layout();
+    Refresh();
+}
+
 LanguageCode LanguageBar::GetSourceLanguage() const {
-    return LanguageHelper::FromDisplayName(m_sourceChoice->GetStringSelection().ToUTF8().data());
+    int sel = m_sourceChoice ? m_sourceChoice->GetSelection() : wxNOT_FOUND;
+    if (sel >= 0 && static_cast<size_t>(sel) < m_sourceCodes.size()) {
+        return m_sourceCodes[static_cast<size_t>(sel)];
+    }
+    return LanguageCode::AutoDetect;
 }
 
 LanguageCode LanguageBar::GetTargetLanguage() const {
-    return LanguageHelper::FromDisplayName(m_targetChoice->GetStringSelection().ToUTF8().data());
+    int sel = m_targetChoice ? m_targetChoice->GetSelection() : wxNOT_FOUND;
+    if (sel >= 0 && static_cast<size_t>(sel) < m_targetCodes.size()) {
+        return m_targetCodes[static_cast<size_t>(sel)];
+    }
+    return LanguageCode::Chinese;
 }
 
 void LanguageBar::SetSourceLanguage(LanguageCode code) {
-    m_sourceChoice->SetStringSelection(wxString::FromUTF8(LanguageHelper::GetDisplayName(code)));
+    for (size_t i = 0; i < m_sourceCodes.size(); ++i) {
+        if (m_sourceCodes[i] == code) {
+            m_sourceChoice->SetSelection(static_cast<int>(i));
+            return;
+        }
+    }
 }
 
 void LanguageBar::SetTargetLanguage(LanguageCode code) {
-    m_targetChoice->SetStringSelection(wxString::FromUTF8(LanguageHelper::GetDisplayName(code)));
+    for (size_t i = 0; i < m_targetCodes.size(); ++i) {
+        if (m_targetCodes[i] == code) {
+            m_targetChoice->SetSelection(static_cast<int>(i));
+            return;
+        }
+    }
 }
 
 void LanguageBar::SwapLanguages() {

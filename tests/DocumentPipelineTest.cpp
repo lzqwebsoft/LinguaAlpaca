@@ -1165,6 +1165,12 @@ TEST_CASE("DocLayoutEngine - Duplicate Header/Footer Suppression Protection", "[
     // 场景 5: 表格区域覆盖下半区
     LayoutElement tableBlock{7, LayoutElementType::Table, "table", 0.90f, 150, 2000, 1450, 4200, 5};
     CHECK(DocLayoutEngine::IsDuplicateOfFilteredHeaderFooter(tableBlock, filteredBoxes) == false);
+
+    // 场景 6: 低置信度误检 header (0.36) 不应反向误杀同位置更高置信度的正文/目录标题 (0.51)
+    std::vector<LayoutElement> lowConfHeader = {
+        LayoutElement{8, LayoutElementType::Header, "header", 0.36f, 232, 320, 503, 399, 1}};
+    LayoutElement contentsTitle{9, LayoutElementType::Text, "text", 0.51f, 232, 320, 503, 399, 1};
+    CHECK(DocLayoutEngine::IsDuplicateOfFilteredHeaderFooter(contentsTitle, lowConfHeader) == false);
 }
 
 TEST_CASE("DocLayoutEngine - Page 11 Layout Analysis Regression", "[layout][page11]") {
@@ -1178,15 +1184,16 @@ TEST_CASE("DocLayoutEngine - Page 11 Layout Analysis Regression", "[layout][page
         DocumentLayoutResult res;
         REQUIRE(engine.AnalyzeLayout(testImage, res) == true);
 
-        // 第 11 页共有 6 个元素：doc_title, text("OF THE"), text("SECOND VOLUME"),
-        // paragraph_title("CHAPTER I."), text("PROGRESS OF THE EMBASSY..."), 以及大正文块！
-        CHECK(res.elements.size() == 6);
+        // 第 11 页主要元素：doc_title, text("OF THE"), text("SECOND VOLUME"),
+        // paragraph_title("CHAPTER I."), text("PROGRESS OF THE EMBASSY..."), 以及大正文块 (V3 检出 6 个，V4 检出 6~7 个)
+        CHECK(res.elements.size() >= 6);
+        CHECK(res.elements.size() <= 7);
 
-        // 验证正文大块成功被保留，未被当做页码的重影误杀
+        // 验证正文大块成功被保留，未被当做页码的重影误杀 (V3 标注为 text，V4 标注为 abstract，均映射为 LayoutElementType::Text)
         bool foundLargeBodyText = false;
         for (const auto& el : res.elements) {
             int area = (el.x2 - el.x1) * (el.y2 - el.y1);
-            if (area > 1000000 && el.labelName == "text") {
+            if (area > 1000000 && el.type == LayoutElementType::Text) {
                 foundLargeBodyText = true;
                 break;
             }

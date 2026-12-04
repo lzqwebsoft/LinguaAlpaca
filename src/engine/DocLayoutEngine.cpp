@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "DocLayoutEngine.hpp"
+#include "core/ModelPresets.hpp"
 #include "core/Logger.hpp"
 
 #include <onnxruntime_cxx_api.h>
@@ -12,6 +13,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <unordered_map>
 
 namespace LinguaAlpaca {
 
@@ -39,12 +42,7 @@ std::string DocLayoutEngine::ResolveLayoutModelPath(const std::string& path) {
             return p.string();
         }
         if (std::filesystem::is_directory(p)) {
-            const std::vector<std::string> preferred = {
-                "PP-DocLayoutV3.onnx",
-                "PP-DocLayoutV2.onnx",
-                "model.onnx"
-            };
-            for (const auto& name : preferred) {
+            for (const auto& name : ModelPresets::DocLayout::CandidateFileNames()) {
                 auto sub = p / name;
                 if (std::filesystem::is_regular_file(sub)) {
                     return sub.string();
@@ -125,23 +123,30 @@ bool DocLayoutEngine::Initialize(const std::string& modelPath, int executionProv
 
         Ort::AllocatorWithDefaultOptions allocator;
         size_t numInputs = m_impl->session->GetInputCount();
+        std::string ioSummary = "Inputs=[";
         for (size_t i = 0; i < numInputs; ++i) {
             auto inputName = m_impl->session->GetInputNameAllocated(i, allocator);
             m_impl->inputNames.push_back(inputName.get());
+            if (i > 0) ioSummary += ", ";
+            ioSummary += inputName.get();
         }
+        ioSummary += "] Outputs=[";
 
         size_t numOutputs = m_impl->session->GetOutputCount();
         for (size_t i = 0; i < numOutputs; ++i) {
             auto outputName = m_impl->session->GetOutputNameAllocated(i, allocator);
             m_impl->outputNames.push_back(outputName.get());
+            if (i > 0) ioSummary += ", ";
+            ioSummary += outputName.get();
         }
+        ioSummary += "]";
 
         m_modelPath = actualPath;
         m_executionProvider = executionProvider;
         m_threads = threads;
         m_isLoaded = true;
 
-        LOG_INFO("DocLayoutEngine", "Loaded ONNX model successfully: " + actualPath);
+        LOG_INFO("DocLayoutEngine", "Loaded ONNX model successfully: " + actualPath + " | " + ioSummary);
         return true;
     } catch (const Ort::Exception& e) {
         std::string whatStr = e.what();
@@ -228,6 +233,250 @@ inline std::pair<LayoutElementType, std::string> MapDocLayoutClass(int classId) 
     }
 
     return {type, labelName};
+}
+
+/**
+ * @brief PP-DocLayoutV4 D²RO (Local-Global Dual-Relation Reading Order) 解码器
+ *
+ * 原理（对齐官方 PP-DocLayoutV4 论文与 ONNX 输出）：
+ * - globalPrec[qi * numQueries + qj] > 0 表示元素 i 全局上先于元素 j（反对称矩阵）
+ * - localSucc[qi * numQueries + qj] > 0 表示元素 j 为元素 i 的直接后继
+ * 解码流程：
+ * 1. 基于高置信局部后继边构建有向图，去环（剔除环上最低置信度边）；
+ * 2. 将节点划分为弱连通分量，在各分量内按拓扑顺序排列（同级按全局先后得分决胜）；
+ * 3. 各分量之间按全局先后关系投票排序，得到完整阅读流。
+ */
+bool SortLayoutReadingOrderD2RO(
+    std::vector<LayoutElement>& elements,
+    const std::unordered_map<int, int>& elemIdToQueryIdx,
+    const float* globalPrec,
+    const float* localSucc,
+    int numQueries) {
+    const size_t n = elements.size();
+    if (n <= 1 || !globalPrec || !localSucc || numQueries <= 0) {
+        return false;
+    }
+
+    std::vector<int> qIdx(n, -1);
+    for (size_t i = 0; i < n; ++i) {
+        auto it = elemIdToQueryIdx.find(elements[i].id);
+        if (it == elemIdToQueryIdx.end() || it->second < 0 || it->second >= numQueries) {
+            return false;
+        }
+        qIdx[i] = it->second;
+    }
+
+    auto sigmoid = [](float x) -> float {
+        if (x >= 0.0f) {
+            float z = std::exp(-x);
+            return 1.0f / (1.0f + z);
+        } else {
+            float z = std::exp(x);
+            return z / (1.0f + z);
+        }
+    };
+
+    // 1. 计算每个元素的全局先后得分（越高越靠前）
+    std::vector<float> globalScore(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        int qi = qIdx[i];
+        float s = 0.0f;
+        for (size_t j = 0; j < n; ++j) {
+            if (i == j) continue;
+            float logit = globalPrec[qi * numQueries + qIdx[j]];
+            if (logit > 0.0f) s += 1.0f;
+            s += 0.01f * sigmoid(logit);
+        }
+        globalScore[i] = s;
+    }
+
+    // 2. 构建高置信局部后继有向图 (logit > 0 => sigmoid > 0.5)
+    // 每个节点至多保留一条最高置信度的出边，避免扇出冲突
+    struct Edge {
+        size_t u;
+        size_t v;
+        float weight;
+        bool active{true};
+    };
+    std::vector<Edge> edges;
+    for (size_t i = 0; i < n; ++i) {
+        int qi = qIdx[i];
+        size_t bestJ = n;
+        float bestLogit = 0.0f;
+        for (size_t j = 0; j < n; ++j) {
+            if (i == j) continue;
+            float logit = localSucc[qi * numQueries + qIdx[j]];
+            if (logit > bestLogit) {
+                bestLogit = logit;
+                bestJ = j;
+            }
+        }
+        if (bestJ < n) {
+            edges.push_back({i, bestJ, bestLogit, true});
+        }
+    }
+
+    // 3. 检测并消除有向环：每次移除环中置信度最低的边
+    while (true) {
+        std::vector<std::vector<size_t>> outEdges(n);
+        for (size_t eIdx = 0; eIdx < edges.size(); ++eIdx) {
+            if (edges[eIdx].active) {
+                outEdges[edges[eIdx].u].push_back(eIdx);
+            }
+        }
+
+        std::vector<int> color(n, 0); // 0=unvisited, 1=visiting, 2=visited
+        std::vector<size_t> parentEdge(n, edges.size());
+        bool foundCycle = false;
+        size_t weakestEdge = edges.size();
+
+        std::function<void(size_t)> dfs = [&](size_t u) {
+            if (foundCycle) return;
+            color[u] = 1;
+            for (size_t eIdx : outEdges[u]) {
+                size_t v = edges[eIdx].v;
+                if (color[v] == 1) {
+                    // 回溯环并找最弱边
+                    weakestEdge = eIdx;
+                    size_t cur = u;
+                    while (cur != v && parentEdge[cur] < edges.size()) {
+                        size_t pe = parentEdge[cur];
+                        if (edges[pe].weight < edges[weakestEdge].weight) {
+                            weakestEdge = pe;
+                        }
+                        cur = edges[pe].u;
+                    }
+                    foundCycle = true;
+                    return;
+                } else if (color[v] == 0) {
+                    parentEdge[v] = eIdx;
+                    dfs(v);
+                    if (foundCycle) return;
+                }
+            }
+            color[u] = 2;
+        };
+
+        for (size_t i = 0; i < n && !foundCycle; ++i) {
+            if (color[i] == 0) dfs(i);
+        }
+
+        if (!foundCycle) break;
+        if (weakestEdge < edges.size()) {
+            edges[weakestEdge].active = false;
+        } else {
+            break;
+        }
+    }
+
+    // 4. 划分弱连通分量
+    std::vector<std::vector<size_t>> undirected(n);
+    std::vector<std::vector<size_t>> directedAdj(n);
+    std::vector<int> inDegree(n, 0);
+    for (const auto& e : edges) {
+        if (!e.active) continue;
+        directedAdj[e.u].push_back(e.v);
+        inDegree[e.v]++;
+        undirected[e.u].push_back(e.v);
+        undirected[e.v].push_back(e.u);
+    }
+
+    std::vector<bool> visited(n, false);
+    std::vector<std::vector<size_t>> components;
+    for (size_t i = 0; i < n; ++i) {
+        if (visited[i]) continue;
+        std::vector<size_t> comp;
+        std::vector<size_t> stack = {i};
+        visited[i] = true;
+        while (!stack.empty()) {
+            size_t u = stack.back();
+            stack.pop_back();
+            comp.push_back(u);
+            for (size_t nb : undirected[u]) {
+                if (!visited[nb]) {
+                    visited[nb] = true;
+                    stack.push_back(nb);
+                }
+            }
+        }
+
+        // 在分量内部执行拓扑排序（同级按 globalScore 降序，再按 y1/x1 升序）
+        std::vector<size_t> sortedComp;
+        sortedComp.reserve(comp.size());
+        std::vector<bool> emitted(n, false);
+        while (sortedComp.size() < comp.size()) {
+            size_t bestNode = n;
+            for (size_t u : comp) {
+                if (emitted[u] || inDegree[u] > 0) continue;
+                if (bestNode == n ||
+                    globalScore[u] > globalScore[bestNode] ||
+                    (std::abs(globalScore[u] - globalScore[bestNode]) < 1e-5f &&
+                     (elements[u].y1 < elements[bestNode].y1 ||
+                      (elements[u].y1 == elements[bestNode].y1 && elements[u].x1 < elements[bestNode].x1)))) {
+                    bestNode = u;
+                }
+            }
+            if (bestNode == n) {
+                // 兜底：若仍有未输出节点直接按 globalScore 取最大
+                for (size_t u : comp) {
+                    if (!emitted[u] && (bestNode == n || globalScore[u] > globalScore[bestNode])) {
+                        bestNode = u;
+                    }
+                }
+            }
+            emitted[bestNode] = true;
+            sortedComp.push_back(bestNode);
+            for (size_t v : directedAdj[bestNode]) {
+                inDegree[v]--;
+            }
+        }
+        components.push_back(std::move(sortedComp));
+    }
+
+    // 5. 分量间按全局先后关系投票排序
+    const size_t numComps = components.size();
+    std::vector<size_t> compOrder(numComps);
+    for (size_t c = 0; c < numComps; ++c) compOrder[c] = c;
+
+    std::vector<float> compVoteScore(numComps, 0.0f);
+    for (size_t ca = 0; ca < numComps; ++ca) {
+        float votes = 0.0f;
+        for (size_t cb = 0; cb < numComps; ++cb) {
+            if (ca == cb) continue;
+            float pairSum = 0.0f;
+            for (size_t i : components[ca]) {
+                int qi = qIdx[i];
+                for (size_t j : components[cb]) {
+                    pairSum += (globalPrec[qi * numQueries + qIdx[j]] > 0.0f) ? 1.0f : -1.0f;
+                }
+            }
+            if (pairSum > 0.0f) votes += 1.0f;
+            votes += 0.001f * pairSum / static_cast<float>(components[ca].size() * components[cb].size());
+        }
+        compVoteScore[ca] = votes;
+    }
+
+    std::sort(compOrder.begin(), compOrder.end(), [&](size_t ca, size_t cb) {
+        if (std::abs(compVoteScore[ca] - compVoteScore[cb]) > 1e-5f) {
+            return compVoteScore[ca] > compVoteScore[cb];
+        }
+        size_t headA = components[ca].front();
+        size_t headB = components[cb].front();
+        if (std::abs(elements[headA].y1 - elements[headB].y1) > 8) {
+            return elements[headA].y1 < elements[headB].y1;
+        }
+        return elements[headA].x1 < elements[headB].x1;
+    });
+
+    std::vector<LayoutElement> reordered;
+    reordered.reserve(n);
+    for (size_t c : compOrder) {
+        for (size_t idx : components[c]) {
+            reordered.push_back(elements[idx]);
+        }
+    }
+    elements = std::move(reordered);
+    return true;
 }
 
 /**
@@ -564,6 +813,12 @@ bool DocLayoutEngine::IsDuplicateOfFilteredHeaderFooter(const LayoutElement& ele
     if (areaA <= 0) return false;
 
     for (const auto& hfBox : filteredHeaderFooterBoxes) {
+        // 仅当被过滤的页眉/页脚/页码置信度不明显低于当前候选框时，才将当前候选框视为其重影副标签；
+        // 避免低置信度误检 header (如 0.36) 反向误杀同位置更高置信度的正文或目录标题 (如 0.51)！
+        if (hfBox.score + 0.05f < elem.score) {
+            continue;
+        }
+
         const int areaB = (hfBox.x2 - hfBox.x1) * (hfBox.y2 - hfBox.y1);
         if (areaB <= 0) continue;
 
@@ -880,7 +1135,7 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
         const int targetSize = 800;
         wxImage scaledImg = img.Scale(targetSize, targetSize, wxIMAGE_QUALITY_HIGH);
 
-        // Preprocess: NCHW ImageNet 归一化
+        // Preprocess: NCHW [0, 1] 归一化 (对齐 PP-DocLayoutV3/V4 inference.yml: mean=0, std=1, norm_type=none)
         std::vector<float> inputValues(1 * 3 * targetSize * targetSize);
         const unsigned char* rgbData = scaledImg.GetData();
         if (!rgbData) {
@@ -888,17 +1143,13 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
             return false;
         }
 
-        const float mean[3] = {0.485f, 0.456f, 0.406f};
-        const float std[3]  = {0.229f, 0.224f, 0.225f};
-
         int channelStride = targetSize * targetSize;
         for (int y = 0; y < targetSize; ++y) {
             for (int x = 0; x < targetSize; ++x) {
                 int pixelIdx = (y * targetSize + x) * 3;
                 int spatialIdx = y * targetSize + x;
                 for (int c = 0; c < 3; ++c) {
-                    float normVal = (static_cast<float>(rgbData[pixelIdx + c]) / 255.0f - mean[c]) / std[c];
-                    inputValues[c * channelStride + spatialIdx] = normVal;
+                    inputValues[c * channelStride + spatialIdx] = static_cast<float>(rgbData[pixelIdx + c]) / 255.0f;
                 }
             }
         }
@@ -955,7 +1206,12 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
             outputNamesC.size()
         );
 
-        // 解析检测框
+        // 解析检测框（兼容 PP-DocLayoutV4 10列四边形 + D²RO 与 PP-DocLayoutV2/V3 6/7/8列矩形框）
+        std::unordered_map<int, int> elemIdToQueryIdx;
+        const float* d2roGlobalPrec = nullptr;
+        const float* d2roLocalSucc = nullptr;
+        int d2roNumQueries = 0;
+
         if (!outputTensors.empty()) {
             auto& out = outputTensors[0];
             auto typeInfo = out.GetTensorTypeAndShapeInfo();
@@ -967,31 +1223,72 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
                 if (shape.size() == 3) numBoxes = shape[1];
                 int64_t featDim = shape.back();
 
+                // 若存在 bbox_num 输出 (outputTensors[1], int32 [B])，按其限制有效检测框数
+                if (outputTensors.size() >= 2) {
+                    auto bnInfo = outputTensors[1].GetTensorTypeAndShapeInfo();
+                    if (bnInfo.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32 && bnInfo.GetElementCount() >= 1) {
+                        int32_t validBoxes = outputTensors[1].GetTensorData<int32_t>()[0];
+                        if (validBoxes >= 0 && validBoxes < numBoxes) {
+                            numBoxes = validBoxes;
+                        }
+                    }
+                }
+
+                // 检测 PP-DocLayoutV4 的 D²RO 阅读顺序输出 (fetch_name_2: int64 [1, Q], fetch_name_3/4: float32 [1, Q, Q])
+                const int64_t* queryIdxTable = nullptr;
+                int64_t queryTableLen = 0;
+                if (featDim == 10 && outputTensors.size() >= 5) {
+                    auto qInfo = outputTensors[2].GetTensorTypeAndShapeInfo();
+                    auto gInfo = outputTensors[3].GetTensorTypeAndShapeInfo();
+                    auto lInfo = outputTensors[4].GetTensorTypeAndShapeInfo();
+                    auto gShape = gInfo.GetShape();
+                    auto lShape = lInfo.GetShape();
+                    if (qInfo.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64 &&
+                        gInfo.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT &&
+                        lInfo.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT &&
+                        gShape.size() == 3 && lShape.size() == 3 &&
+                        gShape[1] == gShape[2] && lShape[1] == gShape[1] && lShape[2] == gShape[2]) {
+                        queryIdxTable = outputTensors[2].GetTensorData<int64_t>();
+                        queryTableLen = static_cast<int64_t>(qInfo.GetElementCount());
+                        d2roGlobalPrec = outputTensors[3].GetTensorData<float>();
+                        d2roLocalSucc = outputTensors[4].GetTensorData<float>();
+                        d2roNumQueries = static_cast<int>(gShape[1]);
+                    }
+                }
+
                 int elemId = 1;
                 std::vector<LayoutElement> rawCandidates;
                 std::vector<LayoutElement> filteredHeaderFooterBoxes;
                 for (int64_t i = 0; i < numBoxes; ++i) {
                     const float* box = outData + i * featDim;
-                    
+
                     int classId = 0;
                     float score = 0.0f;
                     float xmin = 0.0f, ymin = 0.0f, xmax = 0.0f, ymax = 0.0f;
                     int readOrder = -1;
 
-                    if (featDim >= 8) {
+                    if (featDim == 10) {
+                        // PP-DocLayoutV4 四边形格式: [class_id, score, x1, y1, x2, y2, x3, y3, x4, y4]
+                        classId = static_cast<int>(box[0]);
+                        score = box[1];
+                        xmin = (std::min)({box[2], box[4], box[6], box[8]});
+                        xmax = (std::max)({box[2], box[4], box[6], box[8]});
+                        ymin = (std::min)({box[3], box[5], box[7], box[9]});
+                        ymax = (std::max)({box[3], box[5], box[7], box[9]});
+                    } else if (featDim >= 8) {
                         // Batched 格式: [img_idx, class_id, score, x0, y0, x1, y1, read_order]
                         classId = static_cast<int>(box[1]);
                         score = box[2];
                         xmin = box[3]; ymin = box[4]; xmax = box[5]; ymax = box[6];
                         readOrder = static_cast<int>(box[7]);
                     } else if (featDim == 7) {
-                        // 单图格式: [class_id, score, x0, y0, x1, y1, read_order]
+                        // 单图格式 (PP-DocLayoutV3): [class_id, score, x0, y0, x1, y1, read_order]
                         classId = static_cast<int>(box[0]);
                         score = box[1];
                         xmin = box[2]; ymin = box[3]; xmax = box[4]; ymax = box[5];
                         readOrder = static_cast<int>(box[6]);
                     } else {
-                        // 经典 6 列格式: [class_id, score, x0, y0, x1, y1]
+                        // 经典 6 列格式 (PP-DocLayoutV2): [class_id, score, x0, y0, x1, y1]
                         classId = static_cast<int>(box[0]);
                         score = box[1];
                         xmin = box[2]; ymin = box[3]; xmax = box[4]; ymax = box[5];
@@ -1021,7 +1318,11 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
                     elem.y2 = y2;
                     elem.readingOrder = readOrder;
 
-                    // PP-DocLayoutV3 官方 25 类别精确映射
+                    if (queryIdxTable && i < queryTableLen) {
+                        elemIdToQueryIdx[elem.id] = static_cast<int>(queryIdxTable[i]);
+                    }
+
+                    // PP-DocLayoutV3/V4 官方 25 类别精确映射
                     auto [mappedType, mappedLabel] = MapDocLayoutClass(classId);
                     elem.type = mappedType;
                     elem.labelName = mappedLabel;
@@ -1060,34 +1361,44 @@ bool DocLayoutEngine::AnalyzeLayout(const wxImage& img, DocumentLayoutResult& ou
             SuppressContainedOrDuplicateBoxes(outResult.elements, filterConfig);
         }
 
-        // 2. 优先读取模型原生预测的 read_order (端到端注意力/Pointer Network 拓扑流)
-        bool hasModelReadOrder = false;
-        int firstValidOrder = -1;
-        for (const auto& elem : outResult.elements) {
-            if (elem.readingOrder >= 0) {
-                if (firstValidOrder == -1) {
-                    firstValidOrder = elem.readingOrder;
-                } else if (elem.readingOrder != firstValidOrder) {
-                    hasModelReadOrder = true;
-                    break;
-                }
+        // 2. 阅读顺序排序：优先使用 PP-DocLayoutV4 D²RO 双关系解码，其次 V3 原生 read_order，最后空间分栏拓扑排序兜底
+        bool sortedByD2RO = false;
+        if (d2roGlobalPrec && d2roLocalSucc && d2roNumQueries > 0 && outResult.elements.size() > 1) {
+            sortedByD2RO = SortLayoutReadingOrderD2RO(outResult.elements, elemIdToQueryIdx, d2roGlobalPrec, d2roLocalSucc, d2roNumQueries);
+            if (sortedByD2RO) {
+                LOG_DEBUG("DocLayoutEngine", "Sorting layout elements using PP-DocLayoutV4 D2RO dual-relation reading order");
             }
         }
 
-        if (hasModelReadOrder) {
-            LOG_DEBUG("DocLayoutEngine", "Sorting layout elements using model-predicted reading order");
-            std::sort(outResult.elements.begin(), outResult.elements.end(), 
-                [](const LayoutElement& a, const LayoutElement& b) {
-                    if (a.readingOrder != b.readingOrder) {
-                        return a.readingOrder < b.readingOrder;
+        if (!sortedByD2RO) {
+            bool hasModelReadOrder = false;
+            int firstValidOrder = -1;
+            for (const auto& elem : outResult.elements) {
+                if (elem.readingOrder >= 0) {
+                    if (firstValidOrder == -1) {
+                        firstValidOrder = elem.readingOrder;
+                    } else if (elem.readingOrder != firstValidOrder) {
+                        hasModelReadOrder = true;
+                        break;
                     }
-                    if (std::abs(a.y1 - b.y1) > 8) return a.y1 < b.y1;
-                    return a.x1 < b.x1;
-                });
-        } else {
-            // 2. 空间分栏拓扑排序兜底 (对齐 PaddleX / XY-Cut++ 规范，自适应双栏与通栏)
-            LOG_DEBUG("DocLayoutEngine", "Sorting layout elements using spatial column-aware topological sort fallback");
-            SortLayoutReadingOrderRobust(outResult.elements, origW, origH);
+                }
+            }
+
+            if (hasModelReadOrder) {
+                LOG_DEBUG("DocLayoutEngine", "Sorting layout elements using model-predicted reading order");
+                std::sort(outResult.elements.begin(), outResult.elements.end(),
+                    [](const LayoutElement& a, const LayoutElement& b) {
+                        if (a.readingOrder != b.readingOrder) {
+                            return a.readingOrder < b.readingOrder;
+                        }
+                        if (std::abs(a.y1 - b.y1) > 8) return a.y1 < b.y1;
+                        return a.x1 < b.x1;
+                    });
+            } else {
+                // 空间分栏拓扑排序兜底 (对齐 PaddleX / XY-Cut++ 规范，自适应双栏与通栏)
+                LOG_DEBUG("DocLayoutEngine", "Sorting layout elements using spatial column-aware topological sort fallback");
+                SortLayoutReadingOrderRobust(outResult.elements, origW, origH);
+            }
         }
 
         // 3. 重新编排紧凑连续的阅读序号与 ID (1, 2, 3...)

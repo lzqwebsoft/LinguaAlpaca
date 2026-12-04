@@ -497,7 +497,9 @@ void OcrView::InitUI() {
     m_stopBtn->SetIcon(SVG::STOP, dip(16, 16), *wxWHITE);
     m_stopBtn->Hide();
 
-    m_enableTranslateCheck = new CustomButton(this, wxID_ANY, L"双语对照翻译 (Hy-MT2)", ButtonStyle::CheckBox);
+    m_enableTranslateCheck = new CustomButton(this, wxID_ANY,
+                                              L"双语对照翻译 (" + wxString::FromUTF8(ModelPresets::Translation::kShortName) + L")",
+                                              ButtonStyle::CheckBox);
     m_enableTranslateCheck->SetValue(false);
     m_enableTranslateCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_enableTranslateCheck->SetForegroundColour(palette.textPrimary);

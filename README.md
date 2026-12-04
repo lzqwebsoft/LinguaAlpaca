@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/License-MIT-2E7D32?style=flat-square" alt="License" />
 </p>
 
-**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL** 多模态视觉模型）与 **ONNX Runtime C++** 版面分析推理引擎（搭载 **PP-DocLayoutV3**），集**端侧大模型流式打字翻译**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
+**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL-1.8** 多模态视觉模型）与 **ONNX Runtime C++** 版面分析推理引擎（搭载 **PP-DocLayoutV4**），集**端侧大模型流式打字翻译**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
 
 具备启动秒开、按需模型热切换、离线 TTS 语音朗读与深浅调色板热更新。全流程坚持 **100% 本地离线计算**，彻底杜绝隐私与敏感数据外泄风险。
 
@@ -62,7 +62,7 @@
 ┌───────────────────────────────────────────────┬────────────────────────┐
 │                 Engine 引擎层                 │   DocLayoutEngine      │
 │ - LlamaCppTranslationEngine (C API 文本翻译)  │ - ONNX Runtime C++ API │
-│ - LlamaCppOcrEngine (C API 多模态 mtmd OCR)   │ - PP-DocLayoutV3 版面分析│
+│ - LlamaCppOcrEngine (C API 多模态 mtmd OCR)   │ - PP-DocLayoutV4 版面分析│
 │                                               │ - 空间分栏拓扑阅读排序 │
 │                                               │ - 页眉页脚双重过滤     │
 └───────────────────────────────────────────────┴────────────────────────┘
@@ -117,7 +117,7 @@ LinguaAlpaca/
     │
     ├── engine/              # 【原生引擎层】
     │   ├── IEngine.hpp      # 引擎纯虚接口 (ITranslationEngine, IOcrEngine)
-    │   ├── DocLayoutEngine.hpp/.cpp # ★ 基于 ONNX Runtime C++ 的 PP-DocLayoutV3 版面分析引擎
+    │   ├── DocLayoutEngine.hpp/.cpp # ★ 基于 ONNX Runtime C++ 的 PP-DocLayoutV4 版面分析引擎
     │   ├── LlamaCppTranslationEngine.hpp/.cpp # 原生 C API 文本翻译引擎
     │   └── LlamaCppOcrEngine.hpp/.cpp         # 原生多模态 C API 视觉 OCR (mtmd) 引擎
     │
@@ -163,9 +163,9 @@ LinguaAlpaca/
 
 ---
 
-## 📄 智能文档版面分析与 PDF 转 Markdown (PP-DocLayoutV3 + PaddleOCR-VL)
+## 📄 智能文档版面分析与 PDF 转 Markdown (PP-DocLayoutV4 + PaddleOCR-VL-1.8)
 
-LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV3** 版面分析模型，构建了高精度、抗畸变、自适应阅读流的工业级文档智能解析与多模态转写流水线（[DocumentPipeline](file:///e:/cpp_workspakce/LinguaAlpaca/src/core/document/DocumentPipeline.hpp) + [DocLayoutEngine](file:///e:/cpp_workspakce/LinguaAlpaca/src/engine/DocLayoutEngine.hpp)）：
+LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV4** 版面分析模型，构建了高精度、抗畸变、自适应阅读流的工业级文档智能解析与多模态转写流水线（[DocumentPipeline](file:///e:/cpp_workspakce/LinguaAlpaca/src/core/document/DocumentPipeline.hpp) + [DocLayoutEngine](file:///e:/cpp_workspakce/LinguaAlpaca/src/engine/DocLayoutEngine.hpp)）：
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -175,7 +175,7 @@ LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV3
 │           │                                                                            │
 │           ▼                                                                            │
 │   【阶段 1: ONNX Runtime 版面分析】                                                    │
-│     PP-DocLayoutV3 (25 类别检测、多边形分割与注意力阅读流预测)                         │
+│     PP-DocLayoutV4 (25 类别检测、四边形回归与双关系阅读流预测)                         │
 │           │                                                                            │
 │           ▼                                                                            │
 │   【阶段 2: 语义与空间几何双重过滤】                                                   │
@@ -202,7 +202,7 @@ LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV3
 
 1. **ONNX Runtime C++ 原生极致性能**：
    - 采用 PIMPL 隔离模式深度集成 Microsoft **ONNX Runtime C++ API**，内存零拷贝与 DirectML / CoreML 硬件加速无缝对接，实现整页复杂版面毫秒级端侧解析。
-2. **PP-DocLayoutV3 25 类全景要素识别**：
+2. **PP-DocLayoutV4 25 类全景要素识别**：
    - 支持论文、书籍、杂志、研报与试卷中的 25 种细粒度要素：`doc_title`、`paragraph_title`、`content`、`text`、`table`、`inline_formula`、`display_formula`、`figure`、`chart`、`header`、`footer`、`seal`、`number` 等。
 3. **高精度拓扑阅读流恢复 (Reading Order Recovery)**：
    - **优先模型注意力流**：端到端读取模型预测的连续阅读序号（Pointer Network / 拓扑关系预测）；
@@ -328,10 +328,10 @@ cmake --build build --config Release --target package_mac
 
 - **[wxWidgets 3.3.4](https://www.wxwidgets.org/)**：现代化跨平台 GUI 原生组件框架、Direct2D/GDI+ 渲染与 High-DPI 缩放支持。
 - **[llama.cpp](https://github.com/ggerganov/llama.cpp)**：提供超高吞吐量的嵌入式 `llama_server`、CPU/Vulkan GPU 后端推理引擎与多模态 mtmd 视觉架构。
-- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV3 端到端版面分析与阅读顺序预测。
+- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV4 端到端版面分析与阅读顺序预测。
 - **[Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)**：腾讯混元开源的第三代 1.8B 高性能多语言翻译大模型，支持 102 种语言互译。
-- **[PaddleOCR-VL](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF)**：百度开源的高精度端到端多模态视觉文档解析大模型。
-- **[PP-DocLayoutV3](https://github.com/PaddlePaddle/PaddleOCR)**：百度飞桨 ECCV 2026 最新开源的 25 类端到端文档版面分析、实例分割与阅读顺序预测模型。
+- **[PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF)**：百度开源的高精度端到端多模态视觉文档解析大模型。
+- **[PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx)**：百度飞桨开源的 25 类端到端文档版面分析模型，支持四边形直接回归与 D²RO 双关系阅读顺序预测（同时向后兼容 V2/V3）。
 - **[StarDict 词典生态](https://stardict.uber.space/)**：提供庞大丰富的离线双语字典生态与高速索引数据。
 - **[nlohmann/json](https://github.com/nlohmann/json)**：现代 C++ 工业级 JSON 序列化与反序列化库。
 - **[Catch2](https://github.com/catchorg/Catch2)**：现代化 C++ 单元测试与断言框架。

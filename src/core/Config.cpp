@@ -180,9 +180,9 @@ namespace LinguaAlpaca {
         wxFileConfig fileConfig("LinguaAlpaca", "", path);
 
         m_config.modelPath = fileConfig.Read("/Model/Path", "").ToUTF8().data();
-        m_config.ocrModelPath = fileConfig.Read("/OCRModel/Path", "models/PaddleOCR-VL-1.6.gguf").ToUTF8().data();
-        m_config.ocrMmprojPath = fileConfig.Read("/OCRModel/MmprojPath", "models/PaddleOCR-VL-1.6-mmproj.gguf").ToUTF8().data();
-        m_config.layoutModelPath = fileConfig.Read("/LayoutModel/Path", "models/PP-DocLayoutV2.onnx").ToUTF8().data();
+        m_config.ocrModelPath = fileConfig.Read("/OCRModel/Path", ModelPresets::Ocr::kDefaultModelPath).ToUTF8().data();
+        m_config.ocrMmprojPath = fileConfig.Read("/OCRModel/MmprojPath", ModelPresets::Ocr::kDefaultMmprojPath).ToUTF8().data();
+        m_config.layoutModelPath = fileConfig.Read("/LayoutModel/Path", ModelPresets::DocLayout::kDefaultModelPath).ToUTF8().data();
         m_config.layoutExecutionProvider = fileConfig.ReadLong("/LayoutModel/ExecutionProvider", 0);
         m_config.layoutThreads = fileConfig.ReadLong("/LayoutModel/Threads", 0);
         m_config.themeMode = fileConfig.Read("/UI/Theme", "Light").ToUTF8().data();

@@ -5,17 +5,18 @@
 #include <mutex>
 #include <memory>
 #include <future>
+#include "ModelPresets.hpp"
 
 namespace LinguaAlpaca {
 
 struct AppConfig {
     std::string modelPath;
-    std::string ocrModelPath{"models/PaddleOCR-VL-1.6.gguf"};
-    std::string ocrMmprojPath{"models/PaddleOCR-VL-1.6-mmproj.gguf"};
-    std::string translationModelName{"Hy-MT2-1.8B-GGUF"};
-    std::string ocrModelName{"PaddleOCR-VL-1.6.gguf"};
-    std::string layoutModelPath{"models/PP-DocLayoutV2.onnx"};
-    std::string layoutModelName{"PP-DocLayoutV2.onnx"};
+    std::string ocrModelPath{ModelPresets::Ocr::kDefaultModelPath};
+    std::string ocrMmprojPath{ModelPresets::Ocr::kDefaultMmprojPath};
+    std::string translationModelName{ModelPresets::Translation::kDefaultName};
+    std::string ocrModelName{ModelPresets::Ocr::kDefaultModelName};
+    std::string layoutModelPath{ModelPresets::DocLayout::kDefaultModelPath};
+    std::string layoutModelName{ModelPresets::DocLayout::kDefaultModelName};
     std::string themeMode{"Light"}; // "Light" or "Dark"
     bool autoRead{false};
     bool selectionAutoTranslate{true};

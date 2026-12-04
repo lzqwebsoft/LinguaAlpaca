@@ -39,11 +39,7 @@ namespace LinguaAlpaca {
 			std::string resolvedPath = DocLayoutEngine::ResolveLayoutModelPath(layoutPath);
 			if (resolvedPath.empty()) {
 				// 兜底检测默认相对路径模型
-				const std::vector<std::string> defaultCandidates = {
-					"models/PP-DocLayoutV3.onnx",
-					"models/PP-DocLayoutV2.onnx"
-				};
-				for (const auto& cand : defaultCandidates) {
+				for (const auto& cand : ModelPresets::DocLayout::DefaultCandidatePaths()) {
 					std::string candResolved = DocLayoutEngine::ResolveLayoutModelPath(cand);
 					if (!candResolved.empty()) {
 						resolvedPath = candResolved;
@@ -315,9 +311,11 @@ namespace LinguaAlpaca {
 			std::string targetModelPath = appConfig.layoutModelPath;
 			std::string resolvedPath = DocLayoutEngine::ResolveLayoutModelPath(targetModelPath);
 			if (resolvedPath.empty()) {
-				resolvedPath = DocLayoutEngine::ResolveLayoutModelPath("models/PP-DocLayoutV3.onnx");
-				if (resolvedPath.empty()) {
-					resolvedPath = DocLayoutEngine::ResolveLayoutModelPath("models/PP-DocLayoutV2.onnx");
+				for (const auto& cand : ModelPresets::DocLayout::DefaultCandidatePaths()) {
+					resolvedPath = DocLayoutEngine::ResolveLayoutModelPath(cand);
+					if (!resolvedPath.empty()) {
+						break;
+					}
 				}
 			}
 

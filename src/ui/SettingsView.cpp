@@ -344,7 +344,9 @@ void SettingsView::InitUI() {
     modelFooterLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     modelFooterLabel->SetForegroundColour(palette.textSecondary);
 
-    m_transModelLink = new wxHyperlinkCtrl(m_modelCard, wxID_ANY, L"Tencent Hy-MT3-1.8B-GGUF (HuggingFace)", "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF");
+    m_transModelLink = new wxHyperlinkCtrl(m_modelCard, wxID_ANY,
+                                           wxString::FromUTF8(ModelPresets::Translation::kLinkLabel),
+                                           wxString::FromUTF8(ModelPresets::Translation::kDownloadUrl));
     m_transModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_transModelLink->SetNormalColour(palette.accentPrimary);
     m_transModelLink->SetHoverColour(palette.accentHover);
@@ -536,7 +538,9 @@ void SettingsView::InitUI() {
     ocrLinkSep->SetFont(ThemeFont::GetFont(FontRole::Control));
     ocrLinkSep->SetForegroundColour(palette.textSecondary);
 
-    m_ocrModelLink = new wxHyperlinkCtrl(m_ocrFooterPanel, wxID_ANY, L"PaddleOCR-VL-1.6-GGUF (HuggingFace)", "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF");
+    m_ocrModelLink = new wxHyperlinkCtrl(m_ocrFooterPanel, wxID_ANY,
+                                         wxString::FromUTF8(ModelPresets::Ocr::kLinkLabel),
+                                         wxString::FromUTF8(ModelPresets::Ocr::kDownloadUrl));
     m_ocrModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_ocrModelLink->SetNormalColour(palette.accentPrimary);
     m_ocrModelLink->SetHoverColour(palette.accentHover);
@@ -585,7 +589,9 @@ void SettingsView::InitUI() {
     m_layoutPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_layoutPathLabel->SetForegroundColour(palette.textPrimary);
 
-    m_layoutPathCtrl = new CustomInputBox(m_layoutCard, wxID_ANY, L"", L"选择 PP-DocLayoutV2 .onnx 模型文件路径", wxDefaultPosition, dip(-1, 38));
+    m_layoutPathCtrl = new CustomInputBox(m_layoutCard, wxID_ANY, L"",
+                                          wxString::FromUTF8(ModelPresets::DocLayout::kPathPlaceholder),
+                                          wxDefaultPosition, dip(-1, 38));
     m_layoutPathCtrl->SetPrefixIcon(SVG::LAYOUT, dip(16, 16));
 
     m_layoutBrowseBtn = new CustomButton(m_layoutCard, wxID_ANY, L"浏览", ButtonStyle::Secondary, wxDefaultPosition, dip(90, 38));
@@ -650,7 +656,9 @@ void SettingsView::InitUI() {
     layoutLinkSep->SetFont(ThemeFont::GetFont(FontRole::Control));
     layoutLinkSep->SetForegroundColour(palette.textSecondary);
 
-    m_layoutModelLink = new wxHyperlinkCtrl(m_layoutFooterPanel, wxID_ANY, L"PP-DocLayoutV3.onnx (HuggingFace)", "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx");
+    m_layoutModelLink = new wxHyperlinkCtrl(m_layoutFooterPanel, wxID_ANY,
+                                            wxString::FromUTF8(ModelPresets::DocLayout::kLinkLabel),
+                                            wxString::FromUTF8(ModelPresets::DocLayout::kDownloadUrl));
     m_layoutModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_layoutModelLink->SetNormalColour(palette.accentPrimary);
     m_layoutModelLink->SetHoverColour(palette.accentHover);

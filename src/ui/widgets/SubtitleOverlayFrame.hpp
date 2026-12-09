@@ -74,6 +74,7 @@ private:
 
     void HandleSegment(const SubtitleSegment& seg);
     void UpdateDynamicHeight();
+    void EnsureTextLayoutCache(wxGraphicsContext& gc, double maxTextW);
     void ResolveDisplayLines(wxString& outTopText, wxString& outBottomText, bool& outHasSpeech) const;
     static std::vector<wxString> WrapTextToLines(wxGraphicsContext& gc,
                                                  const wxString& text,
@@ -109,6 +110,19 @@ private:
     bool m_hasCustomPos{false};
     bool m_isDragging{false};
     wxPoint m_dragOffset;
+
+    // 文本自动换行排版缓存：避免 UpdateDynamicHeight 与 OnPaint 重复测量 CoreGraphics 文本宽度
+    wxString m_cachedTopText;
+    wxString m_cachedBotText;
+    bool m_cachedHasSpeech{false};
+    int m_cachedFontSize{0};
+    double m_cachedMaxTextW{-1.0};
+    std::vector<wxString> m_cachedTopLines;
+    std::vector<double> m_cachedTopWidths;
+    double m_cachedTopLineH{0.0};
+    std::vector<wxString> m_cachedBotLines;
+    std::vector<double> m_cachedBotWidths;
+    double m_cachedBotLineH{0.0};
 };
 
 } // namespace LinguaAlpaca::UI

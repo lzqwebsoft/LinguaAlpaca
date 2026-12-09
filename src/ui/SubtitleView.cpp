@@ -126,6 +126,10 @@ SubtitleView::~SubtitleView() {
 bool SubtitleView::Show(bool show) {
     bool res = wxPanel::Show(show);
     if (show) {
+        if (m_historyDirty) {
+            m_historyDirty = false;
+            RebuildHistoryText();
+        }
         UpdateBadges();
         if (!m_healthTimer.IsRunning()) {
             m_healthTimer.Start(1500);
@@ -1192,19 +1196,24 @@ void SubtitleView::SyncFontSizeState(int fontSize) {
 }
 
 void SubtitleView::HandleSubtitleSegment(const SubtitleSegment& seg) {
-    if (!seg.isFinal) {
-        if (m_liveDraftLabel) {
-            wxString draft = TR_FMT("subtitle.draft.live", seg.sourceText);
-            m_liveDraftLabel->SetLabel(draft);
+    // 1. 实时草稿或流式译文增量帧：仅在当前页面可见时刷新顶部胶囊条，绝不触发历史文本框全量 CoreText 重排
+    if (!seg.isFinal || seg.isTranslationPartial) {
+        if (IsShownOnScreen() && m_liveDraftLabel) {
+            if (seg.isTranslationPartial && !seg.translatedText.empty()) {
+                m_liveDraftLabel->SetLabel(wxString::FromUTF8(seg.translatedText));
+            } else {
+                wxString draft = TR_FMT("subtitle.draft.live", seg.sourceText);
+                m_liveDraftLabel->SetLabel(draft);
+            }
         }
         return;
     }
 
-    // Finalized segment: update existing ID (e.g. when translation arrives) or append new
+    // 2. 定稿片段：优先从队尾反向查找同 ID（均摊 O(1)）更新译文，或追加新句
     bool updated = false;
-    for (auto& existing : m_finalSegments) {
-        if (existing.id == seg.id) {
-            existing = seg;
+    for (auto it = m_finalSegments.rbegin(); it != m_finalSegments.rend(); ++it) {
+        if (it->id == seg.id) {
+            *it = seg;
             updated = true;
             break;
         }
@@ -1216,6 +1225,12 @@ void SubtitleView::HandleSubtitleSegment(const SubtitleSegment& seg) {
         }
     }
 
+    // 3. 隐藏态懒刷新（Dirty Flag）：用户仅看悬浮窗时跳过全部历史文本框重排，切回页面再一次性渲染
+    if (!IsShownOnScreen()) {
+        m_historyDirty = true;
+        return;
+    }
+
     if (m_liveDraftLabel) {
         if (!seg.translatedText.empty()) {
             m_liveDraftLabel->SetLabel(wxString::FromUTF8(seg.translatedText));
@@ -1224,6 +1239,7 @@ void SubtitleView::HandleSubtitleSegment(const SubtitleSegment& seg) {
         }
     }
 
+    m_historyDirty = false;
     RebuildHistoryText();
 }
 

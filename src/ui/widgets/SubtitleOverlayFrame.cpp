@@ -416,13 +416,72 @@ std::vector<wxString> SubtitleOverlayFrame::WrapTextToLines(wxGraphicsContext& g
     return lines;
 }
 
+void SubtitleOverlayFrame::EnsureTextLayoutCache(wxGraphicsContext& gc, double maxTextW) {
+    wxString topText;
+    wxString bottomText;
+    bool hasSpeech = false;
+    ResolveDisplayLines(topText, bottomText, hasSpeech);
+
+    if (m_cachedTopText == topText &&
+        m_cachedBotText == bottomText &&
+        m_cachedHasSpeech == hasSpeech &&
+        m_cachedFontSize == m_fontSize &&
+        std::abs(m_cachedMaxTextW - maxTextW) < 0.5) {
+        return;
+    }
+
+    m_cachedTopText = topText;
+    m_cachedBotText = bottomText;
+    m_cachedHasSpeech = hasSpeech;
+    m_cachedFontSize = m_fontSize;
+    m_cachedMaxTextW = maxTextW;
+    m_cachedTopLines.clear();
+    m_cachedTopWidths.clear();
+    m_cachedTopLineH = 0.0;
+    m_cachedBotLines.clear();
+    m_cachedBotWidths.clear();
+    m_cachedBotLineH = 0.0;
+
+    wxFont subFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                   wxFONTSTYLE_NORMAL,
+                   wxFONTWEIGHT_NORMAL,
+                   false, ThemeFont::GetDefaultFamily());
+    wxFont mainFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                    wxFONTSTYLE_NORMAL,
+                    hasSpeech ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL,
+                    false, ThemeFont::GetDefaultFamily());
+
+    if (!topText.IsEmpty()) {
+        gc.SetFont(subFont, *wxWHITE);
+        m_cachedTopLines = WrapTextToLines(gc, topText, maxTextW, 2);
+        double tmpW = 0.0;
+        gc.GetTextExtent(L"Ag中", &tmpW, &m_cachedTopLineH);
+        m_cachedTopWidths.reserve(m_cachedTopLines.size());
+        for (const auto& line : m_cachedTopLines) {
+            double lw = 0.0, lh = 0.0;
+            gc.GetTextExtent(line, &lw, &lh);
+            m_cachedTopWidths.push_back(lw);
+        }
+    }
+
+    if (!bottomText.IsEmpty()) {
+        gc.SetFont(mainFont, *wxWHITE);
+        size_t maxBotLines = m_cachedTopLines.empty() ? 3 : 2;
+        m_cachedBotLines = WrapTextToLines(gc, bottomText, maxTextW, maxBotLines);
+        double tmpW = 0.0;
+        gc.GetTextExtent(L"Ag中", &tmpW, &m_cachedBotLineH);
+        m_cachedBotWidths.reserve(m_cachedBotLines.size());
+        for (const auto& line : m_cachedBotLines) {
+            double lw = 0.0, lh = 0.0;
+            gc.GetTextExtent(line, &lw, &lh);
+            m_cachedBotWidths.push_back(lw);
+        }
+    }
+}
+
 void SubtitleOverlayFrame::UpdateDynamicHeight() {
     wxSize sz = GetClientSize();
     if (sz.x <= 0) return;
-
-    wxString topText, bottomText;
-    bool hasSpeech = false;
-    ResolveDisplayLines(topText, bottomText, hasSpeech);
 
     wxClientDC dc(this);
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
@@ -433,40 +492,17 @@ void SubtitleOverlayFrame::UpdateDynamicHeight() {
     double lineSpacing = 4.0_dip;
     double blockGap = 8.0_dip;
 
-    wxFont subtitleFont(m_fontSize, wxFONTFAMILY_DEFAULT,
-                        wxFONTSTYLE_NORMAL,
-                        wxFONTWEIGHT_NORMAL,
-                        false, ThemeFont::GetDefaultFamily());
-    wxFont mainFont(m_fontSize, wxFONTFAMILY_DEFAULT,
-                    wxFONTSTYLE_NORMAL,
-                    hasSpeech ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL,
-                    false, ThemeFont::GetDefaultFamily());
+    EnsureTextLayoutCache(*gc, maxTextW);
 
     double totalTextH = 0.0;
-    size_t maxTopLines = 2;
-    size_t maxBotLines = topText.IsEmpty() ? 3 : 2;
-
-    if (!topText.IsEmpty()) {
-        gc->SetFont(subtitleFont, *wxWHITE);
-        auto topLines = WrapTextToLines(*gc, topText, maxTextW, maxTopLines);
-        double w = 0, lh = 0;
-        gc->GetTextExtent(L"Ag中", &w, &lh);
-        if (!topLines.empty()) {
-            totalTextH += topLines.size() * lh + (topLines.size() - 1) * lineSpacing;
-            if (!bottomText.IsEmpty()) {
-                totalTextH += blockGap;
-            }
+    if (!m_cachedTopLines.empty()) {
+        totalTextH += m_cachedTopLines.size() * m_cachedTopLineH + (m_cachedTopLines.size() - 1) * lineSpacing;
+        if (!m_cachedBotLines.empty()) {
+            totalTextH += blockGap;
         }
     }
-
-    if (!bottomText.IsEmpty()) {
-        gc->SetFont(mainFont, *wxWHITE);
-        auto botLines = WrapTextToLines(*gc, bottomText, maxTextW, maxBotLines);
-        double w = 0, lh = 0;
-        gc->GetTextExtent(L"Ag中", &w, &lh);
-        if (!botLines.empty()) {
-            totalTextH += botLines.size() * lh + (botLines.size() - 1) * lineSpacing;
-        }
+    if (!m_cachedBotLines.empty()) {
+        totalTextH += m_cachedBotLines.size() * m_cachedBotLineH + (m_cachedBotLines.size() - 1) * lineSpacing;
     }
 
     // 上下对称留白（悬停工具栏采用 Z 轴浮层叠绘，不挤占文本区高度）
@@ -557,10 +593,8 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     double contentTop = 14.0_dip;
     double contentH = std::max(20.0, sz.y - 28.0_dip);
 
-    wxString topText;
-    wxString bottomText;
-    bool hasSpeech = false;
-    ResolveDisplayLines(topText, bottomText, hasSpeech);
+    EnsureTextLayoutCache(*gc, maxTextW);
+    bool hasSpeech = m_cachedHasSpeech;
 
     wxFont subFont(m_fontSize, wxFONTFAMILY_DEFAULT,
                    wxFONTSTYLE_NORMAL,
@@ -581,63 +615,40 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     double lineSpacing = 4.0_dip;
     double blockGap = 8.0_dip;
 
-    std::vector<wxString> topLines;
-    double topLineH = 0.0;
-    if (!topText.IsEmpty()) {
-        gc->SetFont(subFont, subColor);
-        topLines = WrapTextToLines(*gc, topText, maxTextW, 2);
-        double tmpW = 0.0;
-        gc->GetTextExtent(L"Ag中", &tmpW, &topLineH);
-    }
-
-    std::vector<wxString> botLines;
-    double botLineH = 0.0;
-    if (!bottomText.IsEmpty()) {
-        gc->SetFont(mainFont, mainColor);
-        size_t maxBotLines = topLines.empty() ? 3 : 2;
-        botLines = WrapTextToLines(*gc, bottomText, maxTextW, maxBotLines);
-        double tmpW = 0.0;
-        gc->GetTextExtent(L"Ag中", &tmpW, &botLineH);
-    }
-
-    double topBlockH = topLines.empty()
+    double topBlockH = m_cachedTopLines.empty()
         ? 0.0
-        : (topLines.size() * topLineH + (topLines.size() - 1) * lineSpacing);
-    double botBlockH = botLines.empty()
+        : (m_cachedTopLines.size() * m_cachedTopLineH + (m_cachedTopLines.size() - 1) * lineSpacing);
+    double botBlockH = m_cachedBotLines.empty()
         ? 0.0
-        : (botLines.size() * botLineH + (botLines.size() - 1) * lineSpacing);
+        : (m_cachedBotLines.size() * m_cachedBotLineH + (m_cachedBotLines.size() - 1) * lineSpacing);
 
-    double totalH = topBlockH + botBlockH + ((!topLines.empty() && !botLines.empty()) ? blockGap : 0.0);
+    double totalH = topBlockH + botBlockH + ((!m_cachedTopLines.empty() && !m_cachedBotLines.empty()) ? blockGap : 0.0);
     double curY = contentTop + std::max(0.0, (contentH - totalH) / 2.0);
 
-    if (!topLines.empty()) {
-        for (size_t i = 0; i < topLines.size(); ++i) {
-            double lw = 0.0, lh = 0.0;
-            gc->SetFont(subFont, subColor);
-            gc->GetTextExtent(topLines[i], &lw, &lh);
+    if (!m_cachedTopLines.empty()) {
+        for (size_t i = 0; i < m_cachedTopLines.size(); ++i) {
+            double lw = (i < m_cachedTopWidths.size()) ? m_cachedTopWidths[i] : 0.0;
             double tx = (sz.x - lw) / 2.0;
             gc->SetFont(subFont, textShadow);
-            gc->DrawText(topLines[i], tx + 0.8, curY + 1.2);
+            gc->DrawText(m_cachedTopLines[i], tx + 0.8, curY + 1.2);
             gc->SetFont(subFont, subColor);
-            gc->DrawText(topLines[i], tx, curY);
-            curY += topLineH + (i + 1 < topLines.size() ? lineSpacing : 0.0);
+            gc->DrawText(m_cachedTopLines[i], tx, curY);
+            curY += m_cachedTopLineH + (i + 1 < m_cachedTopLines.size() ? lineSpacing : 0.0);
         }
-        if (!botLines.empty()) {
+        if (!m_cachedBotLines.empty()) {
             curY += blockGap;
         }
     }
 
-    if (!botLines.empty()) {
-        for (size_t i = 0; i < botLines.size(); ++i) {
-            double lw = 0.0, lh = 0.0;
-            gc->SetFont(mainFont, mainColor);
-            gc->GetTextExtent(botLines[i], &lw, &lh);
+    if (!m_cachedBotLines.empty()) {
+        for (size_t i = 0; i < m_cachedBotLines.size(); ++i) {
+            double lw = (i < m_cachedBotWidths.size()) ? m_cachedBotWidths[i] : 0.0;
             double tx = (sz.x - lw) / 2.0;
             gc->SetFont(mainFont, textShadow);
-            gc->DrawText(botLines[i], tx + 0.8, curY + 1.2);
+            gc->DrawText(m_cachedBotLines[i], tx + 0.8, curY + 1.2);
             gc->SetFont(mainFont, mainColor);
-            gc->DrawText(botLines[i], tx, curY);
-            curY += botLineH + (i + 1 < botLines.size() ? lineSpacing : 0.0);
+            gc->DrawText(m_cachedBotLines[i], tx, curY);
+            curY += m_cachedBotLineH + (i + 1 < m_cachedBotLines.size() ? lineSpacing : 0.0);
         }
     }
 

@@ -30,7 +30,8 @@ struct SubtitleSegment {
     std::string translatedText;
     std::string detectedLang;
     int64_t asrElapsedMs{0};
-    bool translationSkipped{false}; // 当识别语种与目标语种一致或已关闭翻译时为 true
+    bool translationSkipped{false};   // 当识别语种与目标语种一致或已关闭翻译时为 true
+    bool isTranslationPartial{false}; // 流式译文中间增量帧（悬浮窗实时刷新，历史文本框仅在定稿时写入）
 };
 
 struct OfflineAudioSegment {
@@ -210,10 +211,11 @@ private:
     std::thread m_workerThread; // VAD 实时采集消费线程（轻量零阻塞）
     std::thread m_asrThread;    // ASR 异步推理线程（优先定稿 + Latest-Only 预览）
 
-    // 音频 PCM 缓冲队列
+    // 音频 PCM 缓冲队列（带读游标，避免每 32ms 头部 erase 引发 O(N) memmove）
     std::mutex m_audioMutex;
     std::condition_variable m_audioCv;
     std::vector<float> m_pendingPcm;
+    size_t m_pendingReadPos{0};
 
     // 异步 ASR 调度队列（Final 优先队列 + Latest-Only 单槽预览快照）
     std::mutex m_asrMutex;
@@ -222,6 +224,8 @@ private:
     bool m_hasLatestPreview{false};
     PreviewJob m_latestPreviewJob;
     std::atomic<uint64_t> m_latestFinalizedSegId{0};
+    uint64_t m_lastEmittedDraftSegId{0};
+    std::string m_lastEmittedDraftText;
 
     // ASR 标点切句后通知 VAD 线程无缝裁剪 speechBuf 的跨线程指令
     std::mutex m_trimMutex;

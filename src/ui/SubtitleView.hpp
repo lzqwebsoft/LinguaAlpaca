@@ -173,6 +173,7 @@ private:
     bool m_bilingual{true};
     bool m_clickThrough{false};
     bool m_isRunning{false};
+    bool m_historyDirty{false};
 
     ThemeBinder m_theme;
     I18nBinder m_i18n;

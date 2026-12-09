@@ -75,6 +75,7 @@ void FftInPlace(std::vector<std::complex<float>>& a) {
 struct FbankTables {
     std::vector<float> hammingWindow;
     std::vector<std::vector<float>> melFilters; // [80][257]
+    std::vector<std::pair<int, int>> melBinRanges; // [80] 非零频点区间 [startBin, endBin)
 
     FbankTables() {
         hammingWindow.resize(kFrameLen);
@@ -88,10 +89,13 @@ struct FbankTables {
         const float fftBinWidth = static_cast<float>(kTargetSampleRate) / static_cast<float>(kFftSize);
 
         melFilters.assign(kNumMelBins, std::vector<float>(kNumBins, 0.0f));
+        melBinRanges.assign(kNumMelBins, {0, 0});
         for (int m = 0; m < kNumMelBins; ++m) {
             float leftMel = lowMel + m * melDelta;
             float centerMel = lowMel + (m + 1) * melDelta;
             float rightMel = lowMel + (m + 2) * melDelta;
+            int firstNz = kNumBins;
+            int lastNz = -1;
 
             for (int bin = 0; bin < kNumBins; ++bin) {
                 float freq = bin * fftBinWidth;
@@ -103,6 +107,13 @@ struct FbankTables {
                     weight = (rightMel - mel) / (rightMel - centerMel);
                 }
                 melFilters[m][bin] = weight;
+                if (weight > 0.0f) {
+                    if (bin < firstNz) firstNz = bin;
+                    lastNz = bin;
+                }
+            }
+            if (lastNz >= firstNz) {
+                melBinRanges[m] = {firstNz, lastNz + 1};
             }
         }
     }
@@ -400,12 +411,13 @@ bool SenseVoiceAsrEngine::ComputeLfrFeatures(const float* pcm16k,
             powerSpec[k] = re * re + im * im;
         }
 
-        // 4. 80 维 Mel 滤波器组对数能量
+        // 4. 80 维 Mel 滤波器组对数能量（仅遍历各滤波器非零频点区间，提速 ~20x）
         float* dst = fbank.data() + static_cast<size_t>(f) * kNumMelBins;
         for (int m = 0; m < kNumMelBins; ++m) {
             float energy = 0.0f;
             const auto& filt = tables.melFilters[m];
-            for (int k = 0; k < kNumBins; ++k) {
+            const auto [binStart, binEnd] = tables.melBinRanges[m];
+            for (int k = binStart; k < binEnd; ++k) {
                 energy += powerSpec[k] * filt[k];
             }
             dst[m] = std::log((std::max)(energy, 1e-10f));

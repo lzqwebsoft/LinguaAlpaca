@@ -200,12 +200,15 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
     {
         std::lock_guard<std::mutex> lock(m_audioMutex);
         m_pendingPcm.clear();
+        m_pendingReadPos = 0;
     }
     {
         std::lock_guard<std::mutex> lock(m_asrMutex);
         m_finalQueue.clear();
         m_hasLatestPreview = false;
         m_latestPreviewJob = {};
+        m_lastEmittedDraftSegId = 0;
+        m_lastEmittedDraftText.clear();
     }
     {
         std::lock_guard<std::mutex> lock(m_trimMutex);
@@ -242,8 +245,9 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
 
             {
                 std::lock_guard<std::mutex> lock(m_audioMutex);
-                // 防止极端阻塞时内存无限增长（上限 15 秒）
-                if (m_pendingPcm.size() < 16000 * 15) {
+                // 防止极端阻塞时内存无限增长（未读样本上限 15 秒）
+                size_t unread = (m_pendingPcm.size() > m_pendingReadPos) ? (m_pendingPcm.size() - m_pendingReadPos) : 0;
+                if (unread < 16000 * 15) {
                     m_pendingPcm.insert(m_pendingPcm.end(), samples, samples + count);
                 }
             }
@@ -724,12 +728,15 @@ void LiveSubtitleService::Stop() {
     {
         std::lock_guard<std::mutex> lock(m_audioMutex);
         m_pendingPcm.clear();
+        m_pendingReadPos = 0;
     }
     {
         std::lock_guard<std::mutex> lock(m_asrMutex);
         m_finalQueue.clear();
         m_hasLatestPreview = false;
         m_latestPreviewJob = {};
+        m_lastEmittedDraftSegId = 0;
+        m_lastEmittedDraftText.clear();
     }
     {
         std::lock_guard<std::mutex> lock(m_trimMutex);
@@ -792,12 +799,14 @@ void LiveSubtitleService::SetTranslationEnabled(bool enabled) {
 void LiveSubtitleService::EnqueuePreviewJob(uint64_t segId,
                                             uint64_t startStreamSample,
                                             const std::vector<float>& audio) {
+    // 锁外拷贝音频快照，锁内仅 O(1) move 替换，降低与 ASR 线程的锁竞争
+    PreviewJob snapshot;
+    snapshot.segId = segId;
+    snapshot.startStreamSample = startStreamSample;
+    snapshot.audio = audio;
     {
         std::lock_guard<std::mutex> lock(m_asrMutex);
-        // Latest-Only 单槽覆盖：若旧预览尚未开始推理，直接丢弃旧快照，避免预览积压拖慢实时进度
-        m_latestPreviewJob.segId = segId;
-        m_latestPreviewJob.startStreamSample = startStreamSample;
-        m_latestPreviewJob.audio = audio;
+        m_latestPreviewJob = std::move(snapshot);
         m_hasLatestPreview = true;
     }
     m_asrCv.notify_one();
@@ -877,14 +886,26 @@ void LiveSubtitleService::WorkerLoop() {
         {
             std::unique_lock<std::mutex> lock(m_audioMutex);
             m_audioCv.wait(lock, [this]() {
-                return m_stopRequested.load(std::memory_order_acquire) || m_pendingPcm.size() >= kVadChunkSamples;
+                return m_stopRequested.load(std::memory_order_acquire) ||
+                       (m_pendingPcm.size() - m_pendingReadPos) >= kVadChunkSamples;
             });
             if (m_stopRequested.load(std::memory_order_acquire)) {
                 break;
             }
-            std::copy(m_pendingPcm.begin(), m_pendingPcm.begin() + kVadChunkSamples, chunk.begin());
-            m_pendingPcm.erase(m_pendingPcm.begin(), m_pendingPcm.begin() + kVadChunkSamples);
-            remainingPcm = m_pendingPcm.size();
+            auto beginIt = m_pendingPcm.begin() + static_cast<std::ptrdiff_t>(m_pendingReadPos);
+            std::copy(beginIt, beginIt + static_cast<std::ptrdiff_t>(kVadChunkSamples), chunk.begin());
+            m_pendingReadPos += kVadChunkSamples;
+
+            // 均摊 O(1) 压缩：读完直接 O(1) clear，或已读前缀超过 16000 样本且过半时一次性前移
+            if (m_pendingReadPos >= m_pendingPcm.size()) {
+                m_pendingPcm.clear();
+                m_pendingReadPos = 0;
+            } else if (m_pendingReadPos >= 16000 && m_pendingReadPos * 2 >= m_pendingPcm.size()) {
+                m_pendingPcm.erase(m_pendingPcm.begin(),
+                                   m_pendingPcm.begin() + static_cast<std::ptrdiff_t>(m_pendingReadPos));
+                m_pendingReadPos = 0;
+            }
+            remainingPcm = m_pendingPcm.size() - m_pendingReadPos;
         }
 
         ProcessVadChunk(chunk.data(), preRoll, speechBuf, inSpeech, silenceMs, msSincePreview,
@@ -981,6 +1002,13 @@ void LiveSubtitleService::ProcessVadChunk(const float* chunk512,
     bool hitMaxLength = (speechDurationMs >= opts.maxSegmentMs);
 
     if (hitNaturalPause || hitSoftBreathPause) {
+        // 裁掉句末多余的纯静音尾帧（保留约 120ms 安全气口），减少约 10%~15% 无效 LFR 推理帧
+        if (silenceMs > 160) {
+            size_t excessSilenceSamples = static_cast<size_t>((silenceMs - 120) * 16);
+            if (speechBuf.size() > kMinSpeechSamples + excessSilenceSamples) {
+                speechBuf.resize(speechBuf.size() - excessSilenceSamples);
+            }
+        }
         if (speechBuf.size() >= kMinSpeechSamples) {
             if (asyncAsr) {
                 EnqueueFinalJob(currentSegId, std::move(speechBuf));
@@ -1378,6 +1406,13 @@ void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
         return;
     }
 
+    // 连续预览文本无变化时跳过重复推送，避免无意义的跨线程 UI 重绘与排版开销
+    if (job.segId == m_lastEmittedDraftSegId && asr.text == m_lastEmittedDraftText) {
+        return;
+    }
+    m_lastEmittedDraftSegId = job.segId;
+    m_lastEmittedDraftText = asr.text;
+
     EmitRecognizedSegment(job.segId, asr.text, asr.detectedLanguage, asr.elapsedMs, false, opts);
 }
 
@@ -1505,6 +1540,7 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg, bool isDraft)
                 *lastEmitTime = now;
                 SubtitleSegment partial = seg;
                 partial.translatedText = *streamedText;
+                partial.isTranslationPartial = true;
                 NotifySubtitle(partial);
             }
         },

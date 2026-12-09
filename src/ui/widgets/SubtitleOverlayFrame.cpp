@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <wx/dcbuffer.h>
 #include <wx/display.h>
 #include <wx/graphics.h>
@@ -16,7 +17,7 @@
 #ifdef __APPLE__
 #import <Cocoa/Cocoa.h>
 #elif defined(__WXMSW__)
-#include <windows.h>
+#include <wx/msw/wrapgdip.h>
 #endif
 
 namespace LinguaAlpaca::UI {
@@ -51,14 +52,14 @@ SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelMa
                     m_activeSegmentId = 0;
                 }
                 if (IsShown()) {
-                    Refresh(false);
+                    RequestRedraw();
                 }
             }));
     }
 
     m_langCallbackId = I18nManager::GetInstance().AddLanguageChangedCallback([this](const std::string&) {
         if (IsShown()) {
-            Refresh(false);
+            RequestRedraw();
         }
     });
 
@@ -68,7 +69,7 @@ SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelMa
         m_isDraft = false;
         if (IsShown()) {
             UpdateDynamicHeight();
-            Refresh(false);
+            RequestRedraw();
         }
     });
 
@@ -128,7 +129,7 @@ void SubtitleOverlayFrame::SetupPlatformWindow() {
     HWND hwnd = (HWND)GetHWND();
     if (hwnd) {
         LONG_PTR exStyle = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        exStyle |= (WS_EX_TOPMOST | WS_EX_NOACTIVATE);
+        exStyle |= (WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
         ::SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
         ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -166,9 +167,11 @@ void SubtitleOverlayFrame::ApplyPlatformClickThrough(bool locked) {
 
 void SubtitleOverlayFrame::ApplyPlatformOpacity(int opacityPercent) {
     m_opacityPercent = std::clamp(opacityPercent, 40, 100);
-#ifdef __WXMSW__
-    SetTransparent(static_cast<wxByte>(m_opacityPercent * 255 / 100));
-#endif
+    // Windows 与 macOS 统一通过逐像素 Alpha 背景色 (bgAlpha) 控制窗体通透度，
+    // 保持字幕文字 100% 实色清晰；不调用 SetTransparent 避免与 UpdateLayeredWindow 冲突
+    if (IsShown()) {
+        RequestRedraw();
+    }
 }
 
 void SubtitleOverlayFrame::PositionAtBottomCenter() {
@@ -204,7 +207,7 @@ bool SubtitleOverlayFrame::Show(bool show) {
 #else
         Raise();
 #endif
-        Refresh(false);
+        RequestRedraw();
     } else {
         m_isHovered = false;
         m_hoveredAction = ToolbarAction::None;
@@ -226,7 +229,7 @@ void SubtitleOverlayFrame::ApplyDisplayConfig(bool bilingual, int fontSize, int 
     SetClickThrough(clickThrough);
     UpdateDynamicHeight();
     if (IsShown()) {
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -238,7 +241,7 @@ void SubtitleOverlayFrame::SetClickThrough(bool locked) {
     }
     ApplyPlatformClickThrough(locked);
     if (IsShown()) {
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -271,7 +274,7 @@ void SubtitleOverlayFrame::HandleSegment(const SubtitleSegment& seg) {
     if (IsShown()) {
         m_silenceTimer.StartOnce(6000);
         UpdateDynamicHeight();
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -559,7 +562,95 @@ SubtitleOverlayFrame::ToolbarAction SubtitleOverlayFrame::HitTestToolbar(const w
     return ToolbarAction::None;
 }
 
+void SubtitleOverlayFrame::RequestRedraw() {
+#ifdef __WXMSW__
+    if (IsShown()) {
+        RenderLayeredWindow();
+    }
+#else
+    Refresh(false);
+#endif
+}
+
+#ifdef __WXMSW__
+void SubtitleOverlayFrame::RenderLayeredWindow() {
+    HWND hwnd = (HWND)GetHWND();
+    if (!hwnd) return;
+
+    wxSize sz = GetClientSize();
+    const int w = sz.x;
+    const int h = sz.y;
+    if (w <= 0 || h <= 0) return;
+
+    wxGraphicsRenderer* renderer = wxGraphicsRenderer::GetGDIPlusRenderer();
+    if (!renderer) return;
+    // 确保 GDI+ 已由 wxGDIPlusRenderer 初始化
+    std::unique_ptr<wxGraphicsContext> initGuard(renderer->CreateMeasuringContext());
+    if (!initGuard) return;
+    initGuard.reset();
+
+    BITMAPINFO bmi = {};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h; // Top-down 32bpp DIB
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* pvBits = nullptr;
+    HDC hdcScreen = ::GetDC(nullptr);
+    HDC hdcMem = ::CreateCompatibleDC(hdcScreen);
+    HBITMAP hBmp = ::CreateDIBSection(hdcMem, &bmi, DIB_RGB_COLORS, &pvBits, nullptr, 0);
+    HGDIOBJ hOldBmp = hBmp ? ::SelectObject(hdcMem, hBmp) : nullptr;
+
+    if (hBmp && pvBits) {
+        std::memset(pvBits, 0, static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+
+        {
+            Gdiplus::Bitmap memBmp(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(pvBits));
+            wxSize dpi = GetDPI();
+            if (dpi.x > 0 && dpi.y > 0) {
+                memBmp.SetResolution(static_cast<Gdiplus::REAL>(dpi.x),
+                                     static_cast<Gdiplus::REAL>(dpi.y));
+            }
+
+            // wxGDIPlusContext 接管 nativeG 并在析构时 delete，因此必须堆分配且先于 memBmp 释放
+            auto* nativeG = new Gdiplus::Graphics(&memBmp);
+            std::unique_ptr<wxGraphicsContext> gc(renderer->CreateContextFromNativeContext(nativeG));
+            if (gc) {
+                nativeG->SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+                nativeG->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                nativeG->SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+                // 避免 ClearType 破坏分层窗口逐像素 Alpha 通道
+                nativeG->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+                RenderContent(*gc, sz);
+            } else {
+                delete nativeG;
+            }
+            gc.reset();
+        }
+
+        RECT rc = {};
+        ::GetWindowRect(hwnd, &rc);
+        POINT ptSrc = {0, 0};
+        POINT ptDst = {rc.left, rc.top};
+        SIZE size = {w, h};
+        BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        ::UpdateLayeredWindow(hwnd, hdcScreen, &ptDst, &size, hdcMem, &ptSrc, 0, &blend, ULW_ALPHA);
+    }
+
+    if (hOldBmp) ::SelectObject(hdcMem, hOldBmp);
+    if (hBmp) ::DeleteObject(hBmp);
+    ::DeleteDC(hdcMem);
+    ::ReleaseDC(nullptr, hdcScreen);
+}
+#endif
+
 void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
+#ifdef __WXMSW__
+    wxPaintDC dc(this);
+    RenderLayeredWindow();
+#else
     wxAutoBufferedPaintDC dc(this);
     wxSize sz = GetClientSize();
     if (sz.x <= 0 || sz.y <= 0) return;
@@ -574,6 +665,12 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
 
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
     if (!gc) return;
+    RenderContent(*gc, sz);
+#endif
+}
+
+void SubtitleOverlayFrame::RenderContent(wxGraphicsContext& gcRef, const wxSize& sz) {
+    wxGraphicsContext* gc = &gcRef;
 
     // 窗体背景使用更轻盈的半透明质感（默认约 45% 不透明度），而字体始终保持 100% 实色不透明
     int bgAlpha = std::clamp(m_opacityPercent * 140 / 100, 45, 165);
@@ -718,7 +815,7 @@ void SubtitleOverlayFrame::OnLeftDown(wxMouseEvent& event) {
             m_bilingual = !m_bilingual;
             UpdateDynamicHeight();
             if (m_onConfigChanged) m_onConfigChanged(m_bilingual, m_fontSize, m_clickThrough);
-            Refresh(false);
+            RequestRedraw();
             break;
         case ToolbarAction::FontDecrease:
             m_fontSize = std::max(12, m_fontSize - 2);
@@ -771,7 +868,7 @@ void SubtitleOverlayFrame::OnMouseMove(wxMouseEvent& event) {
     if (hit != m_hoveredAction) {
         m_hoveredAction = hit;
         SetCursor(hit != ToolbarAction::None ? wxCursor(wxCURSOR_HAND) : wxCursor(wxCURSOR_SIZING));
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -779,7 +876,7 @@ void SubtitleOverlayFrame::OnMouseEnter(wxMouseEvent& WXUNUSED(event)) {
     if (m_clickThrough) return;
     if (!m_isHovered) {
         m_isHovered = true;
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -789,7 +886,7 @@ void SubtitleOverlayFrame::OnMouseLeave(wxMouseEvent& WXUNUSED(event)) {
         m_isHovered = false;
         m_hoveredAction = ToolbarAction::None;
         SetCursor(wxCursor(wxCURSOR_DEFAULT));
-        Refresh(false);
+        RequestRedraw();
     }
 }
 
@@ -799,7 +896,7 @@ void SubtitleOverlayFrame::OnMouseCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(
 
 void SubtitleOverlayFrame::OnSize(wxSizeEvent& event) {
     UpdateToolbarLayout();
-    Refresh(false);
+    RequestRedraw();
     event.Skip();
 }
 

@@ -63,6 +63,12 @@ private:
     void UpdateToolbarLayout();
     ToolbarAction HitTestToolbar(const wxPoint& pt) const;
 
+    void RenderContent(wxGraphicsContext& gc, const wxSize& sz);
+    void RequestRedraw();
+#ifdef __WXMSW__
+    void RenderLayeredWindow();
+#endif
+
     void OnPaint(wxPaintEvent& event);
     void OnLeftDown(wxMouseEvent& event);
     void OnLeftUp(wxMouseEvent& event);

@@ -1,4 +1,9 @@
 #pragma execution_character_set("utf-8")
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#endif
 #include "LiveSubtitleService.hpp"
 #include "core/I18n.hpp"
 #include "core/Logger.hpp"

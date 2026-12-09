@@ -111,14 +111,27 @@ void SubtitleOverlayFrame::SetupPlatformWindow() {
     if (nsview) {
         NSWindow* nswin = [nsview window];
         if (nswin) {
-            [nswin setLevel:NSFloatingWindowLevel];
+            // 使用最高浮动层级（高于普通窗口、画中画及全屏视频），防止被其他应用遮挡
+            [nswin setLevel:NSScreenSaverWindowLevel];
             [nswin setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                         NSWindowCollectionBehaviorFullScreenAuxiliary];
+                                         NSWindowCollectionBehaviorFullScreenAuxiliary |
+                                         NSWindowCollectionBehaviorStationary |
+                                         NSWindowCollectionBehaviorIgnoresCycle];
             [nswin setHidesOnDeactivate:NO];
+            [nswin setCanHide:NO];
             [nswin setOpaque:NO];
             [nswin setBackgroundColor:[NSColor clearColor]];
             [nswin setHasShadow:YES];
         }
+    }
+#elif defined(__WXMSW__)
+    HWND hwnd = (HWND)GetHWND();
+    if (hwnd) {
+        LONG_PTR exStyle = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        exStyle |= (WS_EX_TOPMOST | WS_EX_NOACTIVATE);
+        ::SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
+        ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 #endif
     ApplyPlatformOpacity(m_opacityPercent);
@@ -176,7 +189,21 @@ bool SubtitleOverlayFrame::Show(bool show) {
     if (show) {
         SetupPlatformWindow();
         UpdateDynamicHeight();
+#ifdef __APPLE__
+        NSView* nsview = (NSView*)GetHandle();
+        if (nsview && [nsview window]) {
+            // orderFrontRegardless 在不抢占其他应用焦点的前提下强制置顶显示
+            [[nsview window] orderFrontRegardless];
+        }
+#elif defined(__WXMSW__)
+        HWND hwnd = (HWND)GetHWND();
+        if (hwnd) {
+            ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+#else
         Raise();
+#endif
         Refresh(false);
     } else {
         m_isHovered = false;
@@ -224,7 +251,13 @@ void SubtitleOverlayFrame::HandleSegment(const SubtitleSegment& seg) {
     if (seg.id > m_activeSegmentId) {
         m_activeSegmentId = seg.id;
         m_sourceText = wxString::FromUTF8(seg.sourceText);
-        m_translatedText = wxString::FromUTF8(seg.translatedText);
+        // 双语模式下，若新句草稿译文尚未返回，短暂保留上一句译文避免译文区闪烁空白；
+        // 定稿到达或新句译文首 token 到达时立即切换
+        if (!seg.translatedText.empty()) {
+            m_translatedText = wxString::FromUTF8(seg.translatedText);
+        } else if (!m_bilingual || seg.isFinal || seg.translationSkipped) {
+            m_translatedText.clear();
+        }
     } else {
         if (!seg.sourceText.empty()) {
             m_sourceText = wxString::FromUTF8(seg.sourceText);
@@ -506,11 +539,12 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
     if (!gc) return;
 
-    int bgAlpha = std::clamp(m_opacityPercent * 255 / 100, 100, 245);
+    // 窗体背景使用更轻盈的半透明质感（默认约 45% 不透明度），而字体始终保持 100% 实色不透明
+    int bgAlpha = std::clamp(m_opacityPercent * 140 / 100, 45, 165);
     wxColour bgCol(15, 23, 42, static_cast<unsigned char>(bgAlpha));
     wxColour borderCol = m_isHovered
-        ? wxColour(96, 165, 250, 150)
-        : wxColour(255, 255, 255, 45);
+        ? wxColour(96, 165, 250, 170)
+        : wxColour(255, 255, 255, 55);
 
     double radius = 14.0_dip;
     gc->SetBrush(gc->CreateBrush(wxBrush(bgCol)));
@@ -537,10 +571,12 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
                     hasSpeech ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL,
                     false, ThemeFont::GetDefaultFamily());
 
+    // 字体始终使用 100% 实色不透明 + 轻微暗色描边阴影，保证高透明背景下在亮/暗画面上都清晰锐利
     wxColour mainColor = hasSpeech
-        ? (m_isDraft ? wxColour(226, 232, 240) : *wxWHITE)
-        : wxColour(148, 163, 184);
-    wxColour subColor = m_isDraft ? wxColour(186, 210, 245) : wxColour(191, 219, 254);
+        ? (m_isDraft ? wxColour(241, 245, 249, 255) : wxColour(255, 255, 255, 255))
+        : wxColour(203, 213, 225, 255);
+    wxColour subColor = m_isDraft ? wxColour(205, 226, 255, 255) : wxColour(219, 234, 254, 255);
+    wxColour textShadow(0, 0, 0, 185);
 
     double lineSpacing = 4.0_dip;
     double blockGap = 8.0_dip;
@@ -575,11 +611,15 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     double curY = contentTop + std::max(0.0, (contentH - totalH) / 2.0);
 
     if (!topLines.empty()) {
-        gc->SetFont(subFont, subColor);
         for (size_t i = 0; i < topLines.size(); ++i) {
             double lw = 0.0, lh = 0.0;
+            gc->SetFont(subFont, subColor);
             gc->GetTextExtent(topLines[i], &lw, &lh);
-            gc->DrawText(topLines[i], (sz.x - lw) / 2.0, curY);
+            double tx = (sz.x - lw) / 2.0;
+            gc->SetFont(subFont, textShadow);
+            gc->DrawText(topLines[i], tx + 0.8, curY + 1.2);
+            gc->SetFont(subFont, subColor);
+            gc->DrawText(topLines[i], tx, curY);
             curY += topLineH + (i + 1 < topLines.size() ? lineSpacing : 0.0);
         }
         if (!botLines.empty()) {
@@ -588,11 +628,15 @@ void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     }
 
     if (!botLines.empty()) {
-        gc->SetFont(mainFont, mainColor);
         for (size_t i = 0; i < botLines.size(); ++i) {
             double lw = 0.0, lh = 0.0;
+            gc->SetFont(mainFont, mainColor);
             gc->GetTextExtent(botLines[i], &lw, &lh);
-            gc->DrawText(botLines[i], (sz.x - lw) / 2.0, curY);
+            double tx = (sz.x - lw) / 2.0;
+            gc->SetFont(mainFont, textShadow);
+            gc->DrawText(botLines[i], tx + 0.8, curY + 1.2);
+            gc->SetFont(mainFont, mainColor);
+            gc->DrawText(botLines[i], tx, curY);
             curY += botLineH + (i + 1 < botLines.size() ? lineSpacing : 0.0);
         }
     }

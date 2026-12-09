@@ -314,6 +314,165 @@ TEST_CASE("LiveSubtitleService punctuation-guided early split and energy valley 
         REQUIRE(cut >= 16000);
         REQUIRE(cut <= 17920);
     }
+
+    SECTION("Clause soft split splits long sentences on comma/semicolon while ignoring numbers") {
+        std::string s = "When the system receives audio, it starts transcribing right away";
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex(s, false) == std::string::npos);
+        size_t pos = LiveSubtitleService::FindSentenceSplitIndex(s, true);
+        REQUIRE(pos != std::string::npos);
+        REQUIRE(s.substr(0, pos) == "When the system receives audio,");
+
+        std::string zh = "当我们收到连续的语音输入，系统会在从句处平滑切分";
+        size_t zhPos = LiveSubtitleService::FindSentenceSplitIndex(zh, true);
+        REQUIRE(zhPos != std::string::npos);
+        REQUIRE(zh.substr(0, zhPos) == "当我们收到连续的语音输入，");
+
+        // Formatted numbers like 1,000 must not trigger a clause split
+        std::string numStr = "The total count reached 1,000 items today";
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex(numStr, true) == std::string::npos);
+    }
+
+    SECTION("CTC token timestamps cut accurately even when speech rate is highly non-uniform") {
+        // 0.6s tone + 0.12s silence (9600..11520, i.e., 600..720ms) + 2.4s tone
+        auto part1 = MakeSineWave(16000, 400.0, 0.6, 0.2f);
+        std::vector<float> valley(1920, 0.0f);
+        auto part2 = MakeSineWave(16000, 400.0, 2.4, 0.2f);
+
+        std::vector<float> pcm;
+        pcm.insert(pcm.end(), part1.begin(), part1.end());
+        pcm.insert(pcm.end(), valley.begin(), valley.end());
+        pcm.insert(pcm.end(), part2.begin(), part2.end());
+
+        // Character ratio would falsely guess ~0.5 (sample ~25000), but CTC spans say boundary is at 600..720ms
+        std::vector<AsrTokenSpan> spans = {
+            {0, 18, 60, 600},
+            {18, 36, 720, 3000}
+        };
+        size_t cut = LiveSubtitleService::FindBestAudioCutPointWithSpans(pcm, 18, 36, spans);
+        REQUIRE(cut >= 9600);
+        REQUIRE(cut <= 11520);
+    }
+
+    SECTION("FindTailEnergyValley locates silence valley near end of long buffer") {
+        // 2.0s tone + 0.1s silence (32000..33600) + 0.4s tone (total 2.5s = 40000 samples)
+        auto part1 = MakeSineWave(16000, 380.0, 2.0, 0.2f);
+        std::vector<float> valley(1600, 0.0f);
+        auto part2 = MakeSineWave(16000, 380.0, 0.4, 0.2f);
+
+        std::vector<float> pcm;
+        pcm.insert(pcm.end(), part1.begin(), part1.end());
+        pcm.insert(pcm.end(), valley.begin(), valley.end());
+        pcm.insert(pcm.end(), part2.begin(), part2.end());
+
+        size_t cut = LiveSubtitleService::FindTailEnergyValley(pcm, 16000 * 800 / 1000);
+        REQUIRE(cut >= 32000);
+        REQUIRE(cut <= 33600);
+    }
+}
+
+TEST_CASE("SenseVoiceAsrEngine DecodeCtcTokensWithTimestamps tracks exact frame spans", "[Asr][SenseVoice]") {
+    std::vector<std::string> vocab = {
+        "<blank>", "<|en|>", "<|NEUTRAL|>", "<|Speech|>", "<|withitn|>",
+        "\xE2\x96\x81Hello", ".", "\xE2\x96\x81world"
+    };
+    // 4 prefix metadata frames (0..3), then speech:
+    // frame 4..5: "▁Hello" (0..120ms), frame 6: blank, frame 7: "." (180..240ms), frame 8..9: blank, frame 10..11: "▁world" (360..480ms)
+    std::vector<int> ids = {1, 2, 3, 4, 5, 5, 0, 6, 0, 0, 7, 7};
+    std::string lang;
+    std::vector<AsrTokenSpan> spans;
+    std::string text = SenseVoiceAsrEngine::DecodeCtcTokensWithTimestamps(ids, vocab, 4, 60, lang, spans);
+
+    REQUIRE(lang == "en");
+    REQUIRE(text == "Hello. world");
+    REQUIRE(spans.size() == 3);
+    REQUIRE(text.substr(spans[0].byteStart, spans[0].byteEnd - spans[0].byteStart) == "Hello");
+    REQUIRE(spans[0].startMs == 0);
+    REQUIRE(spans[0].endMs == 120);
+    REQUIRE(text.substr(spans[1].byteStart, spans[1].byteEnd - spans[1].byteStart) == ".");
+    REQUIRE(spans[1].startMs == 180);
+    REQUIRE(spans[1].endMs == 240);
+    REQUIRE(text.substr(spans[2].byteStart, spans[2].byteEnd - spans[2].byteStart) == " world");
+    REQUIRE(spans[2].startMs == 360);
+    REQUIRE(spans[2].endMs == 480);
+}
+
+TEST_CASE("LiveSubtitleService skips LLM translation when ASR language matches target language", "[Asr][Subtitle]") {
+    // 显式同语种或检出语种一致 -> 跳过翻译
+    REQUIRE(LiveSubtitleService::ShouldSkipTranslation("zh", "今天天气不错", LanguageCode::AutoDetect, LanguageCode::Chinese));
+    REQUIRE(LiveSubtitleService::ShouldSkipTranslation("ZH", "今天天气不错", LanguageCode::AutoDetect, LanguageCode::TraditionalChinese));
+    REQUIRE(LiveSubtitleService::ShouldSkipTranslation("en", "Hello world", LanguageCode::AutoDetect, LanguageCode::English));
+    REQUIRE(LiveSubtitleService::ShouldSkipTranslation("", "任意文本", LanguageCode::Chinese, LanguageCode::Chinese));
+
+    // ASR 漏标语种标签时，纯中文文本目标为中文也应通过脚本检测跳过翻译
+    REQUIRE(LiveSubtitleService::ShouldSkipTranslation("", "这个方案可以节省算力。", LanguageCode::AutoDetect, LanguageCode::Chinese));
+
+    // 异语种（英->中、日文假名+汉字->中、中->英）必须正常触发翻译
+    REQUIRE_FALSE(LiveSubtitleService::ShouldSkipTranslation("en", "This needs translation", LanguageCode::AutoDetect, LanguageCode::Chinese));
+    REQUIRE_FALSE(LiveSubtitleService::ShouldSkipTranslation("ja", "今日はいい天気ですね", LanguageCode::AutoDetect, LanguageCode::Chinese));
+    REQUIRE_FALSE(LiveSubtitleService::ShouldSkipTranslation("", "今日はいい天気ですね", LanguageCode::AutoDetect, LanguageCode::Chinese));
+    REQUIRE_FALSE(LiveSubtitleService::ShouldSkipTranslation("zh", "你好世界", LanguageCode::AutoDetect, LanguageCode::English));
+}
+
+TEST_CASE("SenseVoiceAsrEngine filters short non-speech event hallucinations", "[Asr][SenseVoice]") {
+    std::vector<std::string> vocab = {
+        "<blank>", "<|en|>", "<|NEUTRAL|>", "<|BGM|>", "<|Speech|>", "<|withitn|>",
+        "\xE2\x96\x81Thank", "\xE2\x96\x81you", ".",
+        "\xE2\x96\x81Welcome", "\xE2\x96\x81to", "\xE2\x96\x81our", "\xE2\x96\x81live", "\xE2\x96\x81show"
+    };
+
+    SECTION("Suppresses short hallucination under BGM tag") {
+        std::vector<int> ids = {1, 2, 3, 5, 6, 0, 7, 8};
+        std::string lang;
+        std::string ev;
+        std::vector<AsrTokenSpan> spans;
+        std::string text = SenseVoiceAsrEngine::DecodeCtcTokensWithTimestamps(ids, vocab, 4, 60, lang, spans, &ev);
+        REQUIRE(ev == "BGM");
+        REQUIRE(text.empty());
+    }
+
+    SECTION("Keeps real long sentence even if BGM tag is present") {
+        std::vector<int> ids = {1, 2, 3, 5, 9, 10, 11, 12, 13, 8};
+        std::string lang;
+        std::string ev;
+        std::vector<AsrTokenSpan> spans;
+        std::string text = SenseVoiceAsrEngine::DecodeCtcTokensWithTimestamps(ids, vocab, 4, 60, lang, spans, &ev);
+        REQUIRE(ev == "BGM");
+        REQUIRE(text == "Welcome to our live show.");
+    }
+}
+
+TEST_CASE("LiveSubtitleService merge_vad merges short segments and splits sentences by CTC timestamps", "[Asr][AudioFile]") {
+    SECTION("MergeOfflineSegments combines adjacent fragments within max duration and gap") {
+        std::vector<OfflineAudioSegment> raw = {
+            {0, 32000, 0, 2000},
+            {40000, 80000, 2500, 5000},    // gap 500ms, total 5000ms -> merge
+            {92800, 144000, 5800, 9000},   // gap 800ms, total 9000ms -> merge
+            {192000, 240000, 12000, 15000} // gap 3000ms > 1200ms -> new segment
+        };
+        auto merged = LiveSubtitleService::MergeOfflineSegments(raw, 14000, 1200);
+        REQUIRE(merged.size() == 2);
+        REQUIRE(merged[0].startMs == 0);
+        REQUIRE(merged[0].endMs == 9000);
+        REQUIRE(merged[1].startMs == 12000);
+        REQUIRE(merged[1].endMs == 15000);
+    }
+
+    SECTION("SplitRecognizedTextByTimestamps splits multi-sentence merged text with accurate timestamps") {
+        std::string text = "First sentence here. Second sentence follows!";
+        // "First sentence here." -> [0, 20), " Second sentence follows!" -> [20, 45)
+        std::vector<AsrTokenSpan> spans = {
+            {0, 20, 100, 2200},
+            {20, 45, 2500, 4800}
+        };
+        auto sentences = LiveSubtitleService::SplitRecognizedTextByTimestamps(text, spans, 10000, 15000);
+        REQUIRE(sentences.size() == 2);
+        REQUIRE(sentences[0].text == "First sentence here.");
+        REQUIRE(sentences[0].startMs == 10100);
+        REQUIRE(sentences[0].endMs == 12200);
+        REQUIRE(sentences[1].text == "Second sentence follows!");
+        REQUIRE(sentences[1].startMs == 12500);
+        REQUIRE(sentences[1].endMs == 15000);
+    }
 }
 
 TEST_CASE("AudioFileDecoder decodes stereo 48kHz WAV and offline VAD segments speech", "[Asr][AudioFile]") {

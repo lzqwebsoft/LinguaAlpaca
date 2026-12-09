@@ -62,6 +62,15 @@ public:
                                        const std::vector<std::string>& vocab,
                                        std::string& outDetectedLang);
 
+    /// SenseVoice CTC 解码并同步输出每个词元在结果文本中的字节范围、真实音频毫秒时间戳与事件标签
+    static std::string DecodeCtcTokensWithTimestamps(const std::vector<int>& tokenIds,
+                                                     const std::vector<std::string>& vocab,
+                                                     int prefixFrames,
+                                                     int frameShiftMs,
+                                                     std::string& outDetectedLang,
+                                                     std::vector<AsrTokenSpan>& outSpans,
+                                                     std::string* outDetectedEvent = nullptr);
+
     /// 将语言代码转换为 SenseVoice 语言条件 ID
     static int MapLanguageToId(const std::string& langHint);
 

@@ -47,9 +47,96 @@ std::string LiveSubtitleService::CurrentTimeString() {
 
 bool LiveSubtitleService::IsSameLanguage(const std::string& detectedLang, LanguageCode targetLang) {
     if (detectedLang.empty()) return false;
-    std::string targetCode = LanguageHelper::GetCodeName(targetLang);
-    if (detectedLang == targetCode) return true;
-    if (detectedLang == "zh" && (targetCode == "zh" || targetCode == "zh-Hant")) return true;
+    auto toLower = [](std::string s) {
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    std::string det = toLower(detectedLang);
+    std::string targetCode = toLower(LanguageHelper::GetCodeName(targetLang));
+    if (det == targetCode) return true;
+    auto isChineseCode = [](const std::string& c) {
+        return c == "zh" || c == "zh-cn" || c == "zh-hans" || c == "zh-hant" || c == "zh-tw";
+    };
+    if (isChineseCode(det) && isChineseCode(targetCode)) return true;
+    return false;
+}
+
+bool LiveSubtitleService::ShouldSkipTranslation(const std::string& detectedLang,
+                                                const std::string& sourceText,
+                                                LanguageCode configuredSourceLang,
+                                                LanguageCode targetLang) {
+    // 1. 若用户显式指定了源语种且与目标语种相同，直接跳过翻译
+    if (configuredSourceLang != LanguageCode::AutoDetect) {
+        if (IsSameLanguage(LanguageHelper::GetCodeName(configuredSourceLang), targetLang)) {
+            return true;
+        }
+    }
+
+    // 2. ASR 检出的语种标签与目标语种一致，直接跳过翻译
+    if (IsSameLanguage(detectedLang, targetLang)) {
+        return true;
+    }
+
+    // 3. 文本脚本兜底：当目标为中文且 ASR 未返回语种标签（或短句偶发误标）时，
+    //    若文本主体为汉字且不含日文假名 / 韩文谚文，同样判定为中文并跳过翻译
+    if (targetLang == LanguageCode::Chinese || targetLang == LanguageCode::TraditionalChinese) {
+        size_t hanCount = 0;
+        size_t kanaOrHangulCount = 0;
+        size_t latinCount = 0;
+
+        for (size_t i = 0; i < sourceText.size();) {
+            unsigned char b0 = static_cast<unsigned char>(sourceText[i]);
+            uint32_t cp = 0;
+            size_t step = 1;
+            if (b0 < 0x80) {
+                cp = b0;
+            } else if ((b0 & 0xE0) == 0xC0 && i + 1 < sourceText.size()) {
+                cp = ((b0 & 0x1F) << 6) | (static_cast<unsigned char>(sourceText[i + 1]) & 0x3F);
+                step = 2;
+            } else if ((b0 & 0xF0) == 0xE0 && i + 2 < sourceText.size()) {
+                cp = ((b0 & 0x0F) << 12) |
+                     ((static_cast<unsigned char>(sourceText[i + 1]) & 0x3F) << 6) |
+                     (static_cast<unsigned char>(sourceText[i + 2]) & 0x3F);
+                step = 3;
+            } else if ((b0 & 0xF8) == 0xF0 && i + 3 < sourceText.size()) {
+                cp = ((b0 & 0x07) << 18) |
+                     ((static_cast<unsigned char>(sourceText[i + 1]) & 0x3F) << 12) |
+                     ((static_cast<unsigned char>(sourceText[i + 2]) & 0x3F) << 6) |
+                     (static_cast<unsigned char>(sourceText[i + 3]) & 0x3F);
+                step = 4;
+            }
+            i += step;
+
+            if ((cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0x3400 && cp <= 0x4DBF)) {
+                ++hanCount;
+            } else if ((cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0xAC00 && cp <= 0xD7AF)) {
+                ++kanaOrHangulCount;
+            } else if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) {
+                ++latinCount;
+            }
+        }
+
+        size_t totalLetters = hanCount + kanaOrHangulCount + latinCount;
+        if (hanCount >= 2 && kanaOrHangulCount == 0 && totalLetters > 0 &&
+            (hanCount * 10 >= totalLetters * 6)) {
+            return true;
+        }
+    } else if (detectedLang.empty() && targetLang == LanguageCode::English) {
+        size_t latinCount = 0;
+        size_t nonAsciiLetters = 0;
+        for (size_t i = 0; i < sourceText.size(); ++i) {
+            unsigned char b = static_cast<unsigned char>(sourceText[i]);
+            if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')) {
+                ++latinCount;
+            } else if (b >= 0x80) {
+                ++nonAsciiLetters;
+            }
+        }
+        if (latinCount >= 3 && nonAsciiLetters == 0) {
+            return true;
+        }
+    }
+
     return false;
 }
 
@@ -95,8 +182,10 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
         m_options = options;
     }
 
-    // 若开启翻译，提前异步预热本地翻译大模型
-    if (options.enableTranslation) {
+    // 若开启翻译且源/目标语种并非显式同语种，提前异步预热本地翻译大模型
+    bool explicitSameLang = (options.sourceLang != LanguageCode::AutoDetect &&
+                             IsSameLanguage(LanguageHelper::GetCodeName(options.sourceLang), options.targetLang));
+    if (options.enableTranslation && !explicitSameLang) {
         m_modelManager->EnsureModelAsync(TargetModelType::Translation);
     }
 
@@ -112,9 +201,28 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
         std::lock_guard<std::mutex> lock(m_audioMutex);
         m_pendingPcm.clear();
     }
+    {
+        std::lock_guard<std::mutex> lock(m_asrMutex);
+        m_finalQueue.clear();
+        m_hasLatestPreview = false;
+        m_latestPreviewJob = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_trimMutex);
+        m_pendingTrim = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_draftTransMutex);
+        m_lastDraftTransSegId = 0;
+        m_lastDraftTransLen = 0;
+        m_lastDraftTransTime = {};
+    }
+    m_latestFinalizedSegId.store(0, std::memory_order_release);
+    m_translationInFlight.store(false, std::memory_order_release);
 
     m_stopRequested.store(false, std::memory_order_release);
     m_running.store(true, std::memory_order_release);
+    m_asrThread = std::thread(&LiveSubtitleService::AsrWorkerLoop, this);
     m_workerThread = std::thread(&LiveSubtitleService::WorkerLoop, this);
 
     bool started = m_audioCapture->Start(
@@ -238,6 +346,124 @@ std::vector<OfflineAudioSegment> LiveSubtitleService::SegmentAudioOffline(const 
     return segments;
 }
 
+std::vector<OfflineAudioSegment> LiveSubtitleService::MergeOfflineSegments(const std::vector<OfflineAudioSegment>& segments,
+                                                                           int maxMergedDurationMs,
+                                                                           int maxGapMs) {
+    std::vector<OfflineAudioSegment> merged;
+    if (segments.empty()) return merged;
+    merged.reserve(segments.size());
+
+    OfflineAudioSegment cur = segments.front();
+    for (size_t i = 1; i < segments.size(); ++i) {
+        const auto& next = segments[i];
+        int64_t gapMs = next.startMs - cur.endMs;
+        int64_t combinedDurMs = next.endMs - cur.startMs;
+        if (gapMs <= maxGapMs && combinedDurMs <= maxMergedDurationMs) {
+            cur.endSample = next.endSample;
+            cur.endMs = next.endMs;
+        } else {
+            merged.push_back(cur);
+            cur = next;
+        }
+    }
+    merged.push_back(cur);
+    return merged;
+}
+
+std::vector<TimedTextSentence> LiveSubtitleService::SplitRecognizedTextByTimestamps(
+    const std::string& text,
+    const std::vector<AsrTokenSpan>& spans,
+    int64_t segmentStartMs,
+    int64_t segmentEndMs) {
+    std::vector<TimedTextSentence> out;
+    if (text.empty()) return out;
+
+    const int64_t segDurMs = std::max<int64_t>(0, segmentEndMs - segmentStartMs);
+    const size_t totalBytes = text.size();
+
+    // 收集所有句末标点切分边界（按从左到右顺序逐句切开）
+    std::vector<std::pair<size_t, size_t>> byteRanges;
+    size_t cursor = 0;
+    while (cursor < totalBytes) {
+        // 跳过前导空白
+        while (cursor < totalBytes && (text[cursor] == ' ' || text[cursor] == '\t' || text[cursor] == '\n')) {
+            ++cursor;
+        }
+        if (cursor >= totalBytes) break;
+
+        std::string tail = text.substr(cursor);
+        // 在剩余子串中寻找最早的一个完整句末切点（逐步向左收缩或直接扫描）
+        size_t firstSplit = std::string::npos;
+        size_t probeEnd = tail.size();
+        while (probeEnd > 0) {
+            size_t found = FindSentenceSplitIndex(tail.substr(0, probeEnd), false);
+            if (found == std::string::npos) break;
+            firstSplit = found;
+            probeEnd = found;
+        }
+
+        if (firstSplit != std::string::npos && firstSplit > 0) {
+            size_t segEnd = cursor + firstSplit;
+            while (segEnd > cursor && (text[segEnd - 1] == ' ' || text[segEnd - 1] == '\t' || text[segEnd - 1] == '\n')) {
+                --segEnd;
+            }
+            if (segEnd > cursor) {
+                byteRanges.emplace_back(cursor, segEnd);
+            }
+            cursor += firstSplit;
+        } else {
+            size_t segEnd = totalBytes;
+            while (segEnd > cursor && (text[segEnd - 1] == ' ' || text[segEnd - 1] == '\t' || text[segEnd - 1] == '\n')) {
+                --segEnd;
+            }
+            if (segEnd > cursor) {
+                byteRanges.emplace_back(cursor, segEnd);
+            }
+            break;
+        }
+    }
+
+    if (byteRanges.size() <= 1) {
+        out.push_back({text, segmentStartMs, segmentEndMs});
+        return out;
+    }
+
+    out.reserve(byteRanges.size());
+    for (size_t i = 0; i < byteRanges.size(); ++i) {
+        size_t bStart = byteRanges[i].first;
+        size_t bEnd = byteRanges[i].second;
+
+        int64_t relStartMs = -1;
+        int64_t relEndMs = -1;
+        for (const auto& sp : spans) {
+            if (sp.byteEnd <= bStart) continue;
+            if (sp.byteStart >= bEnd) break;
+            if (relStartMs < 0) relStartMs = sp.startMs;
+            relEndMs = std::max(relEndMs, sp.endMs);
+        }
+
+        int64_t sMs = (relStartMs >= 0)
+                          ? std::clamp(segmentStartMs + relStartMs, segmentStartMs, segmentEndMs)
+                          : (segmentStartMs + static_cast<int64_t>((segDurMs * bStart) / std::max<size_t>(1, totalBytes)));
+        int64_t eMs = (relEndMs >= 0)
+                          ? std::clamp(segmentStartMs + relEndMs, sMs, segmentEndMs)
+                          : (segmentStartMs + static_cast<int64_t>((segDurMs * bEnd) / std::max<size_t>(1, totalBytes)));
+
+        // 保证时间轴严格单调且覆盖整个父段尾端
+        if (!out.empty() && sMs < out.back().endMs) {
+            sMs = out.back().endMs;
+        }
+        if (i + 1 == byteRanges.size()) {
+            eMs = std::max(eMs, segmentEndMs);
+        }
+        if (eMs < sMs) eMs = sMs;
+
+        out.push_back({text.substr(bStart, bEnd - bStart), sMs, eMs});
+    }
+
+    return out;
+}
+
 bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
                                                  const SubtitleSessionOptions& options,
                                                  FileProgressCallback onProgress) {
@@ -277,7 +503,9 @@ bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
         }
     }
 
-    if (options.enableTranslation) {
+    bool explicitSameLang = (options.sourceLang != LanguageCode::AutoDetect &&
+                             IsSameLanguage(LanguageHelper::GetCodeName(options.sourceLang), options.targetLang));
+    if (options.enableTranslation && !explicitSameLang) {
         auto transStatus = m_modelManager->GetHealthStatus(TargetModelType::Translation);
         if (transStatus.state == ServerHealthState::Offline) {
             m_modelManager->EnsureModelAsync(TargetModelType::Translation);
@@ -321,7 +549,9 @@ bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
 
         emitProgress(0.08f, 0, decoded.durationMs, 0, 0, TR_STD("subtitle.file.status_segmenting"));
         auto vad = m_modelManager ? m_modelManager->GetVadEngine() : nullptr;
-        auto segs = SegmentAudioOffline(decoded.pcm16k, vad.get(), 0.45f, 500, 14000);
+        auto rawSegs = SegmentAudioOffline(decoded.pcm16k, vad.get(), 0.45f, 500, 14000);
+        // 应用官方 SenseVoice merge_vad 策略合并相邻碎段（上限 14s，间隙 <= 1.2s），提升上下文识别与标点准确率
+        auto segs = MergeOfflineSegments(rawSegs, 14000, 1200);
         if (segs.empty()) {
             constexpr size_t kFallbackStep = 16000 * 10;
             for (size_t pos = 0; pos < decoded.pcm16k.size(); pos += kFallbackStep) {
@@ -372,62 +602,77 @@ bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
                 continue;
             }
 
-            SubtitleSegment seg;
-            seg.id = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
-            seg.isFinal = true;
-            seg.startMs = span.startMs;
-            seg.endMs = span.endMs;
-            seg.timestamp = FormatMsClock(span.startMs);
-            seg.sourceText = r.text;
-            seg.detectedLang = r.detectedLanguage;
-            seg.asrElapsedMs = r.elapsedMs;
+            // 将 merge_vad 大段识别出的多句文本按标点与 CTC 时间戳重新拆分为独立字幕条，兼顾高精度与精准试听高亮
+            auto sentences = SplitRecognizedTextByTimestamps(r.text, r.tokenSpans, span.startMs, span.endMs);
+            for (const auto& sent : sentences) {
+                if (m_stopRequested.load(std::memory_order_acquire)) {
+                    break;
+                }
+                if (sent.text.empty()) {
+                    continue;
+                }
 
-            NotifySubtitle(seg);
-            ++emittedCount;
+                SubtitleSegment seg;
+                seg.id = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
+                seg.isFinal = true;
+                seg.startMs = sent.startMs;
+                seg.endMs = sent.endMs;
+                seg.timestamp = FormatMsClock(sent.startMs);
+                seg.sourceText = sent.text;
+                seg.detectedLang = r.detectedLanguage;
+                seg.asrElapsedMs = r.elapsedMs;
 
-            if (opts.enableTranslation && !IsSameLanguage(seg.detectedLang, opts.targetLang)) {
-                auto health = m_modelManager->GetHealthStatus(TargetModelType::Translation);
-                if (health.state == ServerHealthState::Ready) {
-                    LanguageCode srcCode = opts.sourceLang;
-                    if (srcCode == LanguageCode::AutoDetect && !seg.detectedLang.empty()) {
-                        srcCode = LanguageHelper::FromCodeName(seg.detectedLang);
-                    }
+                bool skipTrans = !opts.enableTranslation ||
+                                 ShouldSkipTranslation(seg.detectedLang, seg.sourceText, opts.sourceLang, opts.targetLang);
+                seg.translationSkipped = skipTrans;
 
-                    auto cancelToken = std::make_shared<std::atomic<bool>>(false);
-                    {
-                        std::lock_guard<std::mutex> lock(m_transCancelMutex);
-                        m_activeTransCancel = cancelToken;
-                    }
+                NotifySubtitle(seg);
+                ++emittedCount;
 
-                    std::mutex doneMtx;
-                    std::condition_variable doneCv;
-                    bool transDone = false;
-                    std::string translated;
+                if (!skipTrans) {
+                    auto health = m_modelManager->GetHealthStatus(TargetModelType::Translation);
+                    if (health.state == ServerHealthState::Ready) {
+                        LanguageCode srcCode = opts.sourceLang;
+                        if (srcCode == LanguageCode::AutoDetect && !seg.detectedLang.empty()) {
+                            srcCode = LanguageHelper::FromCodeName(seg.detectedLang);
+                        }
 
-                    TranslationTask task(seg.sourceText, srcCode, opts.targetLang);
-                    m_modelManager->ExecuteTranslationStream(
-                        task,
-                        nullptr,
-                        [&](bool ok, const std::string& fullText, const std::string&) {
-                            {
-                                std::lock_guard<std::mutex> lk(doneMtx);
-                                if (ok && !fullText.empty()) {
-                                    translated = fullText;
+                        auto cancelToken = std::make_shared<std::atomic<bool>>(false);
+                        {
+                            std::lock_guard<std::mutex> lock(m_transCancelMutex);
+                            m_activeTransCancel = cancelToken;
+                        }
+
+                        std::mutex doneMtx;
+                        std::condition_variable doneCv;
+                        bool transDone = false;
+                        std::string translated;
+
+                        TranslationTask task(seg.sourceText, srcCode, opts.targetLang);
+                        m_modelManager->ExecuteTranslationStream(
+                            task,
+                            nullptr,
+                            [&](bool ok, const std::string& fullText, const std::string&) {
+                                {
+                                    std::lock_guard<std::mutex> lk(doneMtx);
+                                    if (ok && !fullText.empty()) {
+                                        translated = fullText;
+                                    }
+                                    transDone = true;
                                 }
-                                transDone = true;
-                            }
-                            doneCv.notify_one();
-                        },
-                        cancelToken);
+                                doneCv.notify_one();
+                            },
+                            cancelToken);
 
-                    std::unique_lock<std::mutex> lk(doneMtx);
-                    doneCv.wait_for(lk, std::chrono::seconds(30), [&]() {
-                        return transDone || m_stopRequested.load(std::memory_order_acquire);
-                    });
+                        std::unique_lock<std::mutex> lk(doneMtx);
+                        doneCv.wait_for(lk, std::chrono::seconds(30), [&]() {
+                            return transDone || m_stopRequested.load(std::memory_order_acquire);
+                        });
 
-                    if (!m_stopRequested.load(std::memory_order_acquire) && !translated.empty()) {
-                        seg.translatedText = translated;
-                        NotifySubtitle(seg);
+                        if (!m_stopRequested.load(std::memory_order_acquire) && !translated.empty()) {
+                            seg.translatedText = translated;
+                            NotifySubtitle(seg);
+                        }
                     }
                 }
             }
@@ -467,14 +712,30 @@ void LiveSubtitleService::Stop() {
     }
 
     m_audioCv.notify_all();
+    m_asrCv.notify_all();
     if (m_workerThread.joinable()) {
         m_workerThread.join();
+    }
+    m_asrCv.notify_all();
+    if (m_asrThread.joinable()) {
+        m_asrThread.join();
     }
 
     {
         std::lock_guard<std::mutex> lock(m_audioMutex);
         m_pendingPcm.clear();
     }
+    {
+        std::lock_guard<std::mutex> lock(m_asrMutex);
+        m_finalQueue.clear();
+        m_hasLatestPreview = false;
+        m_latestPreviewJob = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_trimMutex);
+        m_pendingTrim = {};
+    }
+    m_translationInFlight.store(false, std::memory_order_release);
 
     NotifyLevel(0.0f);
     if (wasRunning && !wasFileMode) {
@@ -499,6 +760,21 @@ void LiveSubtitleService::UpdateLiveOptions(LanguageCode sourceLang, LanguageCod
     }
 }
 
+void LiveSubtitleService::SetTargetLanguage(LanguageCode targetLang) {
+    LanguageCode effectiveTarget = (targetLang == LanguageCode::AutoDetect) ? LanguageCode::Chinese : targetLang;
+    {
+        std::lock_guard<std::mutex> lock(m_optMutex);
+        m_options.targetLang = effectiveTarget;
+    }
+    // 目标语言切换时，取消旧目标语种的在途翻译任务，避免错语种译文刷上屏
+    std::lock_guard<std::mutex> lock(m_transCancelMutex);
+    if (m_activeTransCancel) {
+        m_activeTransCancel->store(true, std::memory_order_release);
+        m_activeTransCancel.reset();
+    }
+    m_translationInFlight.store(false, std::memory_order_release);
+}
+
 void LiveSubtitleService::SetTranslationEnabled(bool enabled) {
     {
         std::lock_guard<std::mutex> lock(m_optMutex);
@@ -513,6 +789,76 @@ void LiveSubtitleService::SetTranslationEnabled(bool enabled) {
     }
 }
 
+void LiveSubtitleService::EnqueuePreviewJob(uint64_t segId,
+                                            uint64_t startStreamSample,
+                                            const std::vector<float>& audio) {
+    {
+        std::lock_guard<std::mutex> lock(m_asrMutex);
+        // Latest-Only 单槽覆盖：若旧预览尚未开始推理，直接丢弃旧快照，避免预览积压拖慢实时进度
+        m_latestPreviewJob.segId = segId;
+        m_latestPreviewJob.startStreamSample = startStreamSample;
+        m_latestPreviewJob.audio = audio;
+        m_hasLatestPreview = true;
+    }
+    m_asrCv.notify_one();
+}
+
+void LiveSubtitleService::EnqueueFinalJob(uint64_t segId, std::vector<float> audio) {
+    {
+        std::lock_guard<std::mutex> lock(m_asrMutex);
+        // 极端背压保护：最多保留 4 条待定稿片段，避免长时间过载导致内存膨胀与无限滞后
+        while (m_finalQueue.size() >= 4) {
+            m_finalQueue.pop_front();
+        }
+        m_finalQueue.push_back({segId, std::move(audio)});
+        if (m_hasLatestPreview && m_latestPreviewJob.segId <= segId) {
+            m_hasLatestPreview = false;
+            m_latestPreviewJob.audio.clear();
+        }
+    }
+    m_asrCv.notify_one();
+}
+
+void LiveSubtitleService::AsrWorkerLoop() {
+    while (true) {
+        bool hasFinal = false;
+        FinalJob finalJob;
+        bool hasPreview = false;
+        PreviewJob previewJob;
+
+        {
+            std::unique_lock<std::mutex> lock(m_asrMutex);
+            m_asrCv.wait(lock, [this]() {
+                return m_stopRequested.load(std::memory_order_acquire) ||
+                       !m_finalQueue.empty() || m_hasLatestPreview;
+            });
+
+            if (m_stopRequested.load(std::memory_order_acquire) && m_finalQueue.empty()) {
+                break;
+            }
+
+            if (!m_finalQueue.empty()) {
+                finalJob = std::move(m_finalQueue.front());
+                m_finalQueue.pop_front();
+                hasFinal = true;
+            } else if (m_hasLatestPreview) {
+                previewJob = std::move(m_latestPreviewJob);
+                m_hasLatestPreview = false;
+                hasPreview = true;
+            }
+        }
+
+        if (hasFinal) {
+            m_latestFinalizedSegId.store(finalJob.segId, std::memory_order_release);
+            FinalizeSegment(finalJob.segId, std::move(finalJob.audio), true);
+        } else if (hasPreview) {
+            if (!m_stopRequested.load(std::memory_order_acquire)) {
+                ProcessPreviewJobAsync(std::move(previewJob));
+            }
+        }
+    }
+}
+
 void LiveSubtitleService::WorkerLoop() {
     std::deque<std::vector<float>> preRoll;
     std::vector<float> speechBuf;
@@ -522,10 +868,12 @@ void LiveSubtitleService::WorkerLoop() {
     int silenceMs = 0;
     int msSincePreview = 0;
     uint64_t currentSegId = 0;
+    uint64_t speechStartStreamSample = 0;
 
     std::vector<float> chunk(kVadChunkSamples);
 
     while (!m_stopRequested.load(std::memory_order_acquire)) {
+        size_t remainingPcm = 0;
         {
             std::unique_lock<std::mutex> lock(m_audioMutex);
             m_audioCv.wait(lock, [this]() {
@@ -536,14 +884,16 @@ void LiveSubtitleService::WorkerLoop() {
             }
             std::copy(m_pendingPcm.begin(), m_pendingPcm.begin() + kVadChunkSamples, chunk.begin());
             m_pendingPcm.erase(m_pendingPcm.begin(), m_pendingPcm.begin() + kVadChunkSamples);
+            remainingPcm = m_pendingPcm.size();
         }
 
-        ProcessVadChunk(chunk.data(), preRoll, speechBuf, inSpeech, silenceMs, msSincePreview, currentSegId);
+        ProcessVadChunk(chunk.data(), preRoll, speechBuf, inSpeech, silenceMs, msSincePreview,
+                        currentSegId, speechStartStreamSample, true, remainingPcm);
     }
 
     // 停止时若仍有未结束的语音片段，进行最后一次定稿
     if (inSpeech && speechBuf.size() >= kMinSpeechSamples) {
-        FinalizeSegment(currentSegId, std::move(speechBuf), true);
+        EnqueueFinalJob(currentSegId, std::move(speechBuf));
     }
 }
 
@@ -553,7 +903,35 @@ void LiveSubtitleService::ProcessVadChunk(const float* chunk512,
                                           bool& inSpeech,
                                           int& silenceMs,
                                           int& msSincePreview,
-                                          uint64_t& currentSegId) {
+                                          uint64_t& currentSegId,
+                                          uint64_t& speechStartStreamSample,
+                                          bool asyncAsr,
+                                          size_t pendingAudioSamples) {
+    // 若异步 ASR 线程刚刚完成标点提前切句，优先按真实采样位置无损裁剪 speechBuf 前半段
+    if (asyncAsr && inSpeech) {
+        PendingTrim trim;
+        {
+            std::lock_guard<std::mutex> lock(m_trimMutex);
+            if (m_pendingTrim.active && m_pendingTrim.targetSegId == currentSegId) {
+                trim = m_pendingTrim;
+                m_pendingTrim.active = false;
+            }
+        }
+        if (trim.active) {
+            uint64_t eraseCount = (trim.absoluteCutSample > speechStartStreamSample)
+                                      ? (trim.absoluteCutSample - speechStartStreamSample)
+                                      : 0;
+            size_t clampedErase = static_cast<size_t>(std::min<uint64_t>(eraseCount, speechBuf.size()));
+            if (clampedErase > 0) {
+                speechBuf.erase(speechBuf.begin(), speechBuf.begin() + static_cast<std::ptrdiff_t>(clampedErase));
+                speechStartStreamSample += clampedErase;
+            }
+            currentSegId = trim.newSegId;
+            silenceMs = 0;
+            msSincePreview = 0;
+        }
+    }
+
     SubtitleSessionOptions opts;
     {
         std::lock_guard<std::mutex> lock(m_optMutex);
@@ -577,6 +955,7 @@ void LiveSubtitleService::ProcessVadChunk(const float* chunk512,
             silenceMs = 0;
             msSincePreview = 0;
             currentSegId = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
+            speechStartStreamSample = 0;
             speechBuf.clear();
             for (const auto& pr : preRoll) {
                 speechBuf.insert(speechBuf.end(), pr.begin(), pr.end());
@@ -600,26 +979,67 @@ void LiveSubtitleService::ProcessVadChunk(const float* chunk512,
     bool hitNaturalPause = (silenceMs >= opts.silenceDurationMs);
     bool hitSoftBreathPause = (speechDurationMs >= opts.softSegmentMs && silenceMs >= opts.softSilenceDurationMs);
     bool hitMaxLength = (speechDurationMs >= opts.maxSegmentMs);
-    bool shouldFinalize = hitNaturalPause || hitSoftBreathPause || hitMaxLength;
 
-    if (shouldFinalize) {
+    if (hitNaturalPause || hitSoftBreathPause) {
         if (speechBuf.size() >= kMinSpeechSamples) {
-            FinalizeSegment(currentSegId, speechBuf, true);
+            if (asyncAsr) {
+                EnqueueFinalJob(currentSegId, std::move(speechBuf));
+            } else {
+                FinalizeSegment(currentSegId, speechBuf, true);
+            }
         }
         speechBuf.clear();
         inSpeech = false;
         silenceMs = 0;
         msSincePreview = 0;
         currentSegId = 0;
-    } else if (opts.previewIntervalMs > 0 && msSincePreview >= opts.previewIntervalMs && speechBuf.size() >= 9600) {
-        msSincePreview = 0;
-        if (TryPreviewOrPunctuationSplit(currentSegId, speechBuf)) {
+        speechStartStreamSample = 0;
+    } else if (hitMaxLength) {
+        // 超长兜底不腰斩单词：向前回溯最近 800ms 内的最低能量谷底切分，并把尾部语音无缝留给下一句
+        size_t cutPos = FindTailEnergyValley(speechBuf, 16000 * 800 / 1000);
+        if (cutPos >= kMinSpeechSamples && cutPos < speechBuf.size()) {
+            std::vector<float> headAudio(speechBuf.begin(), speechBuf.begin() + static_cast<std::ptrdiff_t>(cutPos));
+            if (asyncAsr) {
+                EnqueueFinalJob(currentSegId, std::move(headAudio));
+            } else {
+                FinalizeSegment(currentSegId, std::move(headAudio), true);
+            }
+            speechBuf.erase(speechBuf.begin(), speechBuf.begin() + static_cast<std::ptrdiff_t>(cutPos));
+            speechStartStreamSample += cutPos;
+            currentSegId = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
             silenceMs = 0;
+            msSincePreview = 0;
+        } else {
+            if (speechBuf.size() >= kMinSpeechSamples) {
+                if (asyncAsr) {
+                    EnqueueFinalJob(currentSegId, std::move(speechBuf));
+                } else {
+                    FinalizeSegment(currentSegId, speechBuf, true);
+                }
+            }
+            speechBuf.clear();
+            inSpeech = false;
+            silenceMs = 0;
+            msSincePreview = 0;
+            currentSegId = 0;
+            speechStartStreamSample = 0;
+        }
+    } else if (opts.previewIntervalMs > 0 && msSincePreview >= opts.previewIntervalMs && speechBuf.size() >= 8000) {
+        msSincePreview = 0;
+        if (asyncAsr) {
+            // 自适应背压：若待处理音频积压超过 400ms，跳过本次预览优先追平实时进度
+            if (pendingAudioSamples < 16000 * 4 / 10) {
+                EnqueuePreviewJob(currentSegId, speechStartStreamSample, speechBuf);
+            }
+        } else {
+            if (TryPreviewOrPunctuationSplit(currentSegId, speechBuf)) {
+                silenceMs = 0;
+            }
         }
     }
 }
 
-size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
+size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text, bool allowClauseSplit) {
     if (text.size() < 12) return std::string::npos;
 
     auto isCommonAbbrev = [&](size_t dotPos) -> bool {
@@ -657,10 +1077,12 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
         return cnt;
     };
 
-    size_t bestSplit = std::string::npos;
+    size_t bestTerminalSplit = std::string::npos;
+    size_t bestClauseSplit = std::string::npos;
     const size_t n = text.size();
     for (size_t i = 0; i < n; ) {
         size_t punctEnd = std::string::npos;
+        bool isClausePunct = false;
         unsigned char c = static_cast<unsigned char>(text[i]);
 
         if (c == '?' || c == '!') {
@@ -671,11 +1093,19 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
             bool isDecimal = prevDigit && nextDigit;
             bool isEllipsis = (i + 1 < n && text[i + 1] == '.') || (i > 0 && text[i - 1] == '.');
             if (!isDecimal && !isEllipsis && !isCommonAbbrev(i)) {
-                // 英文句号后需紧跟空白或结束，避免切在域名/文件名（如 llama.cpp）中间
+                // 英文句号后需紧跟空白或引号，避免切在域名/文件名（如 llama.cpp）中间
                 if (i + 1 < n && (text[i + 1] == ' ' || text[i + 1] == '\t' || text[i + 1] == '\n' ||
                                   text[i + 1] == '"' || text[i + 1] == '\'')) {
                     punctEnd = i + 1;
                 }
+            }
+        } else if (allowClauseSplit && (c == ',' || c == ';' || c == ':')) {
+            bool prevDigit = (i > 0 && std::isdigit(static_cast<unsigned char>(text[i - 1])));
+            bool nextDigit = (i + 1 < n && std::isdigit(static_cast<unsigned char>(text[i + 1])));
+            bool isFormattedNum = (c == ',' || c == ':') && prevDigit && nextDigit;
+            if (!isFormattedNum && i + 1 < n && (text[i + 1] == ' ' || text[i + 1] == '\t' || text[i + 1] == '\n')) {
+                punctEnd = i + 1;
+                isClausePunct = true;
             }
         } else if (i + 2 < n) {
             // UTF-8 中文全角句末标点: 。(\xE3\x80\x82) ？(\xEF\xBC\x9F) ！(\xEF\xBC\x81)
@@ -684,6 +1114,10 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
             if ((c == 0xE3 && c1 == 0x80 && c2 == 0x82) ||
                 (c == 0xEF && c1 == 0xBC && (c2 == 0x9F || c2 == 0x81))) {
                 punctEnd = i + 3;
+            } else if (allowClauseSplit && c == 0xEF && c1 == 0xBC && (c2 == 0x8C || c2 == 0x9B || c2 == 0x9A)) {
+                // UTF-8 中文全角从句标点: ，(\xEF\xBC\x8C) ；(\xEF\xBC\x9B) ：(\xEF\xBC\x9A)
+                punctEnd = i + 3;
+                isClausePunct = true;
             }
         }
 
@@ -692,9 +1126,15 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
             while (punctEnd < n && (text[punctEnd] == '"' || text[punctEnd] == '\'')) {
                 ++punctEnd;
             }
-            // 前缀达到一定长度，且后方已有明确的新句内容（>= 4 字节非空白），才确认可安全提前切句
-            if (punctEnd >= 8 && countTrailingNonSpace(punctEnd) >= 4) {
-                bestSplit = punctEnd;
+            if (!isClausePunct) {
+                if (punctEnd >= 8 && countTrailingNonSpace(punctEnd) >= 4) {
+                    bestTerminalSplit = punctEnd;
+                }
+            } else {
+                // 长句从句软切分要求前缀与后文均具备明确语义长度，避免切出过碎短语
+                if (punctEnd >= 16 && countTrailingNonSpace(punctEnd) >= 6) {
+                    bestClauseSplit = punctEnd;
+                }
             }
             i = punctEnd;
         } else {
@@ -702,7 +1142,7 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text) {
         }
     }
 
-    return bestSplit;
+    return (bestTerminalSplit != std::string::npos) ? bestTerminalSplit : bestClauseSplit;
 }
 
 size_t LiveSubtitleService::FindBestAudioCutPoint(const std::vector<float>& pcm16k, double targetRatio) {
@@ -739,6 +1179,89 @@ size_t LiveSubtitleService::FindBestAudioCutPoint(const std::vector<float>& pcm1
     return bestIdx;
 }
 
+size_t LiveSubtitleService::FindBestAudioCutPointWithSpans(const std::vector<float>& pcm16k,
+                                                           size_t splitBytePos,
+                                                           size_t totalTextBytes,
+                                                           const std::vector<AsrTokenSpan>& spans) {
+    const size_t n = pcm16k.size();
+    constexpr size_t kMinKeepHead = 2560; // 160ms
+    constexpr size_t kMinKeepTail = 2560; // 160ms
+    if (n <= kMinKeepHead + kMinKeepTail) {
+        return n / 2;
+    }
+
+    if (!spans.empty()) {
+        int64_t leftEndMs = -1;
+        int64_t rightStartMs = -1;
+        for (const auto& sp : spans) {
+            if (sp.byteStart < splitBytePos) {
+                leftEndMs = std::max(leftEndMs, sp.endMs);
+            } else if (rightStartMs < 0) {
+                rightStartMs = sp.startMs;
+                break;
+            }
+        }
+
+        if (leftEndMs >= 0) {
+            int64_t midMs = (rightStartMs >= leftEndMs) ? ((leftEndMs + rightStartMs) / 2) : leftEndMs;
+            size_t center = static_cast<size_t>(std::max<int64_t>(0, midMs) * 16);
+            if (center >= kMinKeepHead && center <= n - kMinKeepTail) {
+                // 有精确 CTC 帧时间戳时，仅在句间间隙 ±120ms 紧致窗口内寻找能量谷底，杜绝吞词与重词
+                constexpr size_t kTightHalfWin = 1920; // +/- 120ms @ 16kHz
+                constexpr size_t kRmsWin = 320;        // 20ms
+                constexpr size_t kStep = 160;          // 10ms
+                size_t lo = (center > kTightHalfWin) ? (center - kTightHalfWin) : kMinKeepHead;
+                size_t hi = std::min(n - kMinKeepTail, center + kTightHalfWin);
+                lo = std::max(lo, kMinKeepHead);
+                if (lo < hi) {
+                    size_t bestIdx = center;
+                    float bestRms = std::numeric_limits<float>::max();
+                    for (size_t pos = lo; pos + kRmsWin <= hi; pos += kStep) {
+                        float rms = SileroVadEngine::ComputeRms(pcm16k.data() + pos, kRmsWin);
+                        if (rms < bestRms) {
+                            bestRms = rms;
+                            bestIdx = pos + kRmsWin / 2;
+                        }
+                    }
+                    return bestIdx;
+                }
+                return center;
+            }
+        }
+    }
+
+    double ratio = (totalTextBytes > 0) ? (static_cast<double>(splitBytePos) / static_cast<double>(totalTextBytes)) : 0.5;
+    return FindBestAudioCutPoint(pcm16k, ratio);
+}
+
+size_t LiveSubtitleService::FindTailEnergyValley(const std::vector<float>& pcm16k, size_t searchTailSamples) {
+    const size_t n = pcm16k.size();
+    constexpr size_t kMinKeepTail = 2560; // 至少保留 160ms 给下一句衔接
+    constexpr size_t kRmsWin = 320;       // 20ms
+    constexpr size_t kStep = 160;         // 10ms
+    if (n <= kMinSpeechSamples + kMinKeepTail) {
+        return n;
+    }
+
+    size_t lo = (n > searchTailSamples) ? (n - searchTailSamples) : kMinSpeechSamples;
+    lo = std::max(lo, kMinSpeechSamples);
+    size_t hi = n - kMinKeepTail;
+    if (lo >= hi) {
+        return hi;
+    }
+
+    size_t bestIdx = hi;
+    float bestRms = std::numeric_limits<float>::max();
+    for (size_t pos = lo; pos + kRmsWin <= hi; pos += kStep) {
+        float rms = SileroVadEngine::ComputeRms(pcm16k.data() + pos, kRmsWin);
+        if (rms < bestRms) {
+            bestRms = rms;
+            bestIdx = pos + kRmsWin / 2;
+        }
+    }
+    return bestIdx;
+}
+
 void LiveSubtitleService::EmitRecognizedSegment(uint64_t segId,
                                                 const std::string& text,
                                                 const std::string& detectedLang,
@@ -755,11 +1278,107 @@ void LiveSubtitleService::EmitRecognizedSegment(uint64_t segId,
     seg.detectedLang = detectedLang;
     seg.asrElapsedMs = elapsedMs;
 
+    bool skipTranslation = !opts.enableTranslation ||
+                           ShouldSkipTranslation(seg.detectedLang, seg.sourceText, opts.sourceLang, opts.targetLang);
+    seg.translationSkipped = skipTranslation;
+
     NotifySubtitle(seg);
 
-    if (isFinal && opts.enableTranslation && !IsSameLanguage(seg.detectedLang, opts.targetLang)) {
-        DispatchTranslation(seg);
+    if (skipTranslation) {
+        // 同语种跳过翻译时，顺带取消仍在执行的旧句翻译以立刻释放算力
+        if (m_translationInFlight.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lock(m_transCancelMutex);
+            if (m_activeTransCancel) {
+                m_activeTransCancel->store(true, std::memory_order_release);
+                m_activeTransCancel.reset();
+            }
+            m_translationInFlight.store(false, std::memory_order_release);
+        }
+        return;
     }
+
+    if (isFinal) {
+        DispatchTranslation(seg, false);
+    } else if (!m_translationInFlight.load(std::memory_order_acquire)) {
+        // 草稿态提前节流翻译：说话过程中即开始流式出译文，消除“等说完才翻译”的滞后感
+        bool shouldDraftTranslate = false;
+        auto now = std::chrono::steady_clock::now();
+        {
+            std::lock_guard<std::mutex> lock(m_draftTransMutex);
+            bool newSeg = (segId != m_lastDraftTransSegId);
+            int64_t elapsedSinceLast = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           now - m_lastDraftTransTime)
+                                           .count();
+            if (newSeg) {
+                shouldDraftTranslate = (text.size() >= 10);
+            } else if (text.size() >= m_lastDraftTransLen + 14 ||
+                       (text.size() != m_lastDraftTransLen && elapsedSinceLast >= 700)) {
+                shouldDraftTranslate = true;
+            }
+            if (shouldDraftTranslate) {
+                m_lastDraftTransSegId = segId;
+                m_lastDraftTransLen = text.size();
+                m_lastDraftTransTime = now;
+            }
+        }
+        if (shouldDraftTranslate) {
+            DispatchTranslation(seg, true);
+        }
+    }
+}
+
+void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
+    if (job.audio.size() < 8000 || job.segId <= m_latestFinalizedSegId.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    auto asrEngine = m_modelManager ? m_modelManager->GetAsrEngine() : nullptr;
+    if (!asrEngine || !asrEngine->IsLoaded()) {
+        return;
+    }
+
+    SubtitleSessionOptions opts;
+    {
+        std::lock_guard<std::mutex> lock(m_optMutex);
+        opts = m_options;
+    }
+
+    std::string langHint = LanguageHelper::GetCodeName(opts.sourceLang);
+    AsrResult asr = asrEngine->Transcribe(job.audio.data(), job.audio.size(), 16000, langHint);
+    if (!asr.success || asr.text.empty() || m_stopRequested.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    // 若本句在推理期间已被 VAD 定稿，丢弃过期预览避免倒退
+    if (job.segId <= m_latestFinalizedSegId.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    bool allowClauseSplit = (job.audio.size() >= 16000 * 28 / 10); // >= 2.8s 启用从句逗号/分号软切分
+    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit);
+    if (splitPos != std::string::npos && job.audio.size() >= 16000) {
+        std::string completedText = asr.text.substr(0, splitPos);
+        while (!completedText.empty() && completedText.back() == ' ') {
+            completedText.pop_back();
+        }
+
+        size_t cutSample = FindBestAudioCutPointWithSpans(job.audio, splitPos, asr.text.size(), asr.tokenSpans);
+        uint64_t newSegId = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
+        m_latestFinalizedSegId.store(job.segId, std::memory_order_release);
+
+        {
+            std::lock_guard<std::mutex> lock(m_trimMutex);
+            m_pendingTrim.active = true;
+            m_pendingTrim.targetSegId = job.segId;
+            m_pendingTrim.absoluteCutSample = job.startStreamSample + cutSample;
+            m_pendingTrim.newSegId = newSegId;
+        }
+
+        EmitRecognizedSegment(job.segId, completedText, asr.detectedLanguage, asr.elapsedMs, true, opts);
+        return;
+    }
+
+    EmitRecognizedSegment(job.segId, asr.text, asr.detectedLanguage, asr.elapsedMs, false, opts);
 }
 
 bool LiveSubtitleService::TryPreviewOrPunctuationSplit(uint64_t& currentSegId, std::vector<float>& speechBuf) {
@@ -780,32 +1399,31 @@ bool LiveSubtitleService::TryPreviewOrPunctuationSplit(uint64_t& currentSegId, s
         return false;
     }
 
-    // 标点引导提前切句：若已出现完整句末标点且说话人已进入下一句，立即定稿前句并裁剪已消费音频
-    size_t splitPos = FindSentenceSplitIndex(asr.text);
+    // 标点引导提前切句：若已出现完整句末标点（长句放宽至从句标点）且说话人已进入下一句，立即定稿前句并精准裁剪音频
+    bool allowClauseSplit = (speechBuf.size() >= 16000 * 28 / 10);
+    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit);
     if (splitPos != std::string::npos && speechBuf.size() >= 16000) {
         std::string completedText = asr.text.substr(0, splitPos);
         while (!completedText.empty() && completedText.back() == ' ') {
             completedText.pop_back();
         }
 
-        double ratio = static_cast<double>(splitPos) / static_cast<double>(asr.text.size());
-        size_t cutSample = FindBestAudioCutPoint(speechBuf, ratio);
+        size_t cutSample = FindBestAudioCutPointWithSpans(speechBuf, splitPos, asr.text.size(), asr.tokenSpans);
 
         EmitRecognizedSegment(currentSegId, completedText, asr.detectedLanguage, asr.elapsedMs, true, opts);
 
-        // 裁剪已定稿句子的音频，保留句间能量谷底之后的剩余语音继续识别
+        // 裁剪已定稿句子的音频，保留 CTC 句间谷底之后的剩余语音继续识别
         if (cutSample > 0 && cutSample < speechBuf.size()) {
             speechBuf.erase(speechBuf.begin(), speechBuf.begin() + static_cast<std::ptrdiff_t>(cutSample));
         } else {
             speechBuf.clear();
         }
 
-        // 为后半段新句分配新的句号（暂不在同一毫秒推送草稿，给刚定稿句留出翻译上屏与阅读窗口）
         currentSegId = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
-    // 未出现可切分的句末标点，推送常规实时草稿预览
+    // 未出现可切分的标点，推送常规实时草稿预览
     EmitRecognizedSegment(currentSegId, asr.text, asr.detectedLanguage, asr.elapsedMs, false, opts);
     return false;
 }
@@ -831,7 +1449,7 @@ void LiveSubtitleService::FinalizeSegment(uint64_t segId, std::vector<float> aud
     EmitRecognizedSegment(segId, asr.text, asr.detectedLanguage, asr.elapsedMs, isFinal, opts);
 }
 
-void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg) {
+void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg, bool isDraft) {
     if (!m_modelManager) return;
 
     SubtitleSessionOptions opts;
@@ -851,8 +1469,15 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg) {
         srcCode = LanguageHelper::FromCodeName(seg.detectedLang);
     }
 
-    // 取消积压的旧句翻译，确保翻译算力始终服务于最新语音，不落后于实时进度
-    m_latestTransSegId.store(seg.id, std::memory_order_release);
+    // 若为定稿翻译，立即取消积压的旧句或草稿翻译，确保算力始终优先服务于最新定稿
+    if (!isDraft) {
+        m_latestTransSegId.store(seg.id, std::memory_order_release);
+    } else if (seg.id < m_latestTransSegId.load(std::memory_order_acquire)) {
+        return;
+    } else {
+        m_latestTransSegId.store(seg.id, std::memory_order_release);
+    }
+
     auto cancelToken = std::make_shared<std::atomic<bool>>(false);
     {
         std::lock_guard<std::mutex> lock(m_transCancelMutex);
@@ -861,6 +1486,7 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg) {
         }
         m_activeTransCancel = cancelToken;
     }
+    m_translationInFlight.store(true, std::memory_order_release);
 
     auto streamedText = std::make_shared<std::string>();
     auto lastEmitTime = std::make_shared<std::chrono::steady_clock::time_point>(std::chrono::steady_clock::now());
@@ -875,7 +1501,7 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg) {
             }
             streamedText->append(token);
             auto now = std::chrono::steady_clock::now();
-            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - *lastEmitTime).count() >= 80) {
+            if (std::chrono::duration_cast<std::chrono::milliseconds>(now - *lastEmitTime).count() >= 60) {
                 *lastEmitTime = now;
                 SubtitleSegment partial = seg;
                 partial.translatedText = *streamedText;
@@ -883,6 +1509,12 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg) {
             }
         },
         [this, seg, cancelToken](bool success, const std::string& fullText, const std::string&) mutable {
+            {
+                std::lock_guard<std::mutex> lock(m_transCancelMutex);
+                if (m_activeTransCancel == cancelToken) {
+                    m_translationInFlight.store(false, std::memory_order_release);
+                }
+            }
             if (cancelToken->load(std::memory_order_acquire)) {
                 return;
             }
@@ -917,9 +1549,11 @@ std::vector<SubtitleSegment> LiveSubtitleService::ProcessOfflinePcm(const std::v
     int silenceMs = 0;
     int msSincePreview = 0;
     uint64_t currentSegId = 0;
+    uint64_t speechStartStreamSample = 0;
 
     for (size_t offset = 0; offset + kVadChunkSamples <= pcm16k.size(); offset += kVadChunkSamples) {
-        ProcessVadChunk(pcm16k.data() + offset, preRoll, speechBuf, inSpeech, silenceMs, msSincePreview, currentSegId);
+        ProcessVadChunk(pcm16k.data() + offset, preRoll, speechBuf, inSpeech, silenceMs, msSincePreview,
+                        currentSegId, speechStartStreamSample, false, 0);
     }
     if (inSpeech && speechBuf.size() >= kMinSpeechSamples) {
         FinalizeSegment(currentSegId, std::move(speechBuf), true);

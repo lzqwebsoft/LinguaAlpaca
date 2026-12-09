@@ -454,37 +454,91 @@ int SenseVoiceAsrEngine::MapLanguageToId(const std::string& langHint) {
 std::string SenseVoiceAsrEngine::DecodeCtcTokens(const std::vector<int>& tokenIds,
                                                  const std::vector<std::string>& vocab,
                                                  std::string& outDetectedLang) {
+    std::vector<AsrTokenSpan> unusedSpans;
+    return DecodeCtcTokensWithTimestamps(tokenIds, vocab, 0, 60, outDetectedLang, unusedSpans);
+}
+
+std::string SenseVoiceAsrEngine::DecodeCtcTokensWithTimestamps(const std::vector<int>& tokenIds,
+                                                               const std::vector<std::string>& vocab,
+                                                               int prefixFrames,
+                                                               int frameShiftMs,
+                                                               std::string& outDetectedLang,
+                                                               std::vector<AsrTokenSpan>& outSpans,
+                                                               std::string* outDetectedEvent) {
     outDetectedLang.clear();
+    outSpans.clear();
+    if (outDetectedEvent) outDetectedEvent->clear();
     if (tokenIds.empty() || vocab.empty()) return {};
 
-    // 1. CTC 去重与跳过 blank (id == 0)
-    std::vector<int> collapsed;
+    struct CollapsedToken {
+        int id{0};
+        int startFrame{0};
+        int endFrame{0};
+    };
+
+    // 1. CTC 去重与跳过 blank (id == 0)，同时记录每个词元占用的首尾帧号
+    std::vector<CollapsedToken> collapsed;
     collapsed.reserve(tokenIds.size());
     int prev = -1;
-    for (int id : tokenIds) {
-        if (id != prev && id > 0 && static_cast<size_t>(id) < vocab.size()) {
-            collapsed.push_back(id);
+    for (size_t t = 0; t < tokenIds.size(); ++t) {
+        int id = tokenIds[t];
+        int frameIdx = static_cast<int>(t);
+        if (id == prev) {
+            if (!collapsed.empty() && id > 0) {
+                collapsed.back().endFrame = frameIdx;
+            }
+        } else {
+            if (id > 0 && static_cast<size_t>(id) < vocab.size()) {
+                collapsed.push_back({id, frameIdx, frameIdx});
+            }
+            prev = id;
         }
-        prev = id;
     }
 
-    // 2. 拼接词元，解析并过滤 SenseVoice 元数据标签 (<|zh|>, <|NEUTRAL|>, <|Speech|>, <|withitn|> 等)
-    std::string raw;
-    for (int id : collapsed) {
-        const std::string& piece = vocab[static_cast<size_t>(id)];
+    // 2. 拼接词元并还原 SentencePiece ▁ (\xE2\x96\x81) 为空格，同时逐字节记录归属词元索引
+    std::string text;
+    std::vector<int> byteTokenIdx;
+    text.reserve(collapsed.size() * 4);
+    byteTokenIdx.reserve(collapsed.size() * 4);
+    std::string detectedEvent;
+
+    for (size_t tokIdx = 0; tokIdx < collapsed.size(); ++tokIdx) {
+        const std::string& piece = vocab[static_cast<size_t>(collapsed[tokIdx].id)];
         if (piece.empty()) continue;
 
         if (piece.size() >= 4 && piece.rfind("<|", 0) == 0 && piece.substr(piece.size() - 2) == "|>") {
             std::string tag = piece.substr(2, piece.size() - 4);
             if (tag == "zh" || tag == "en" || tag == "ja" || tag == "ko" || tag == "yue" || tag == "nospeech") {
                 outDetectedLang = tag;
+            } else if (tag == "Speech" || tag == "BGM" || tag == "Music" || tag == "Applause" ||
+                       tag == "Laughter" || tag == "Crying" || tag == "Sneeze" || tag == "Cough" ||
+                       tag == "Event_UNK") {
+                detectedEvent = tag;
             }
             continue;
         }
         if (piece == "<blank>" || piece == "<unk>" || piece == "<s>" || piece == "</s>") {
             continue;
         }
-        raw += piece;
+
+        for (size_t i = 0; i < piece.size();) {
+            if (i + 2 < piece.size() &&
+                static_cast<unsigned char>(piece[i]) == 0xE2 &&
+                static_cast<unsigned char>(piece[i + 1]) == 0x96 &&
+                static_cast<unsigned char>(piece[i + 2]) == 0x81) {
+                text.push_back(' ');
+                byteTokenIdx.push_back(static_cast<int>(tokIdx));
+                i += 3;
+            } else {
+                text.push_back(piece[i]);
+                byteTokenIdx.push_back(static_cast<int>(tokIdx));
+                ++i;
+            }
+        }
+    }
+
+    if (outDetectedEvent) {
+        *outDetectedEvent = detectedEvent;
     }
 
     // 若检出纯无语音标签，直接返回空文本
@@ -492,46 +546,78 @@ std::string SenseVoiceAsrEngine::DecodeCtcTokens(const std::vector<int>& tokenId
         return {};
     }
 
-    // 3. 将 SentencePiece 的 ▁ (\xE2\x96\x81) 替换为空格
-    std::string text;
-    text.reserve(raw.size());
-    for (size_t i = 0; i < raw.size();) {
-        if (i + 2 < raw.size() &&
-            static_cast<unsigned char>(raw[i]) == 0xE2 &&
-            static_cast<unsigned char>(raw[i + 1]) == 0x96 &&
-            static_cast<unsigned char>(raw[i + 2]) == 0x81) {
-            text.push_back(' ');
-            i += 3;
-        } else {
-            text.push_back(raw[i]);
-            ++i;
-        }
-    }
-
-    // 4. 清理多余空白及 CJK 字符之间多余空格
+    // 3. 清理多余空白及 CJK 字符之间多余空格，同步维护每个保留字节的归属词元
     std::string cleaned;
+    std::vector<int> cleanedTokenIdx;
     cleaned.reserve(text.size());
+    cleanedTokenIdx.reserve(text.size());
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == ' ') {
             if (cleaned.empty() || cleaned.back() == ' ') continue;
-            // 若空格前后均为 CJK 字符，省略多余空格
             bool nextIsCjk = (i + 1 < text.size()) && IsUtf8CjkChar(text, i + 1);
             bool prevIsCjk = (cleaned.size() >= 3) && IsUtf8CjkChar(cleaned, cleaned.size() - 3);
             if (prevIsCjk && nextIsCjk) continue;
             cleaned.push_back(' ');
+            cleanedTokenIdx.push_back(byteTokenIdx[i]);
         } else {
             cleaned.push_back(text[i]);
+            cleanedTokenIdx.push_back(byteTokenIdx[i]);
         }
     }
 
     while (!cleaned.empty() && (cleaned.back() == ' ' || cleaned.back() == '\t' || cleaned.back() == '\n')) {
         cleaned.pop_back();
+        cleanedTokenIdx.pop_back();
     }
     size_t start = 0;
     while (start < cleaned.size() && (cleaned[start] == ' ' || cleaned[start] == '\t' || cleaned[start] == '\n')) {
         ++start;
     }
-    return cleaned.substr(start);
+
+    std::string finalText = cleaned.substr(start);
+    if (finalText.empty()) {
+        return {};
+    }
+
+    // 纯背景音乐/掌声/笑声等非语音事件下的短幻觉过滤（避免片头曲/配乐误刷 "嗯" / "Thank you."）
+    bool isNonSpeechEvent = (detectedEvent == "BGM" || detectedEvent == "Music" ||
+                             detectedEvent == "Applause" || detectedEvent == "Laughter" ||
+                             detectedEvent == "Crying" || detectedEvent == "Sneeze" ||
+                             detectedEvent == "Cough");
+    if (isNonSpeechEvent) {
+        size_t meaningfulBytes = 0;
+        for (unsigned char ch : finalText) {
+            if (ch > ' ' && ch != '.' && ch != ',' && ch != '!' && ch != '?' && ch != '-' && ch != '~') {
+                ++meaningfulBytes;
+            }
+        }
+        if (meaningfulBytes <= 12) {
+            return {};
+        }
+    }
+
+    // 4. 按连续归属词元聚合字节区间与真实毫秒时间戳
+    const int safeShiftMs = (frameShiftMs > 0) ? frameShiftMs : 60;
+    size_t pos = 0;
+    while (pos < finalText.size()) {
+        int tokIdx = cleanedTokenIdx[start + pos];
+        size_t endPos = pos + 1;
+        while (endPos < finalText.size() && cleanedTokenIdx[start + endPos] == tokIdx) {
+            ++endPos;
+        }
+        const auto& ct = collapsed[static_cast<size_t>(tokIdx)];
+        int sf = std::max(0, ct.startFrame - prefixFrames);
+        int ef = std::max(sf, ct.endFrame - prefixFrames);
+        AsrTokenSpan span;
+        span.byteStart = pos;
+        span.byteEnd = endPos;
+        span.startMs = static_cast<int64_t>(sf) * safeShiftMs;
+        span.endMs = static_cast<int64_t>(ef + 1) * safeShiftMs;
+        outSpans.push_back(span);
+        pos = endPos;
+    }
+
+    return finalText;
 }
 
 bool SenseVoiceAsrEngine::Initialize(const AsrConfig& config) {
@@ -818,7 +904,11 @@ AsrResult SenseVoiceAsrEngine::Transcribe(const float* samples,
             argmaxIds.push_back(bestId);
         }
 
-        result.text = DecodeCtcTokens(argmaxIds, m_impl->vocab, result.detectedLanguage);
+        // SenseVoice 编码器前部会拼接若干条件提示帧（通常为 4 帧），扣除后每 LFR 帧对应 60ms 音频
+        int prefixFrames = static_cast<int>(std::max<int64_t>(0, tOut - static_cast<int64_t>(numLfrFrames)));
+        result.text = DecodeCtcTokensWithTimestamps(argmaxIds, m_impl->vocab, prefixFrames, 60,
+                                                    result.detectedLanguage, result.tokenSpans,
+                                                    &result.detectedEvent);
         result.success = true;
     } catch (const Ort::Exception& e) {
         result.error = std::string("ONNX inference error: ") + e.what();

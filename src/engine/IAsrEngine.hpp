@@ -15,12 +15,21 @@ struct AsrConfig {
     bool useItn{true};        // Inverse Text Normalization (punctuation & numbers)
 };
 
+struct AsrTokenSpan {
+    size_t byteStart{0}; // 在 AsrResult::text 中的起始字节偏移
+    size_t byteEnd{0};   // 在 AsrResult::text 中的结束字节偏移（开区间）
+    int64_t startMs{0};  // 对应音频起始毫秒
+    int64_t endMs{0};    // 对应音频结束毫秒
+};
+
 struct AsrResult {
     bool success{false};
     std::string text;
     std::string detectedLanguage; // e.g. "zh", "en", "ja", "ko", "yue", ""
+    std::string detectedEvent;    // e.g. "Speech", "BGM", "Applause", "Laughter", ""
     std::string error;
     int64_t elapsedMs{0};
+    std::vector<AsrTokenSpan> tokenSpans; // CTC 帧级词元时间戳（可选，支持精准音频切分）
 };
 
 /**

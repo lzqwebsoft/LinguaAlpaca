@@ -2,6 +2,7 @@
 #include "core/I18n.hpp"
 #include "core/ClipboardHelper.hpp"
 #include "core/SelectionService.hpp"
+#include "core/subtitle/LiveSubtitleService.hpp"
 #include "core/WinTtsHelper.hpp"
 #include "theme/IconManager.hpp"
 #include "theme/Theme.hpp"
@@ -117,10 +118,15 @@ void TextView::InitUI() {
     m_langSelector->Bind(EVT_LANGUAGE_CHANGED, [this](wxCommandEvent& event) {
         event.Skip();
         if (m_modelManager && m_modelManager->GetConfigManager() && m_langSelector) {
+            LanguageCode newTarget = m_langSelector->GetTargetLanguage();
             AppConfig cfg = m_modelManager->GetConfigManager()->GetConfig();
             cfg.sourceLang = LanguageHelper::GetCodeName(m_langSelector->GetSourceLanguage());
-            cfg.targetLang = LanguageHelper::GetCodeName(m_langSelector->GetTargetLanguage());
+            cfg.targetLang = LanguageHelper::GetCodeName(newTarget);
             m_modelManager->GetConfigManager()->UpdateConfig(cfg);
+            // 实时同步给正在运行的实时字幕服务，确保全局目标语言保持一致
+            if (auto subSvc = m_modelManager->GetLiveSubtitleService()) {
+                subSvc->SetTargetLanguage(newTarget);
+            }
         }
     });
 

@@ -30,11 +30,18 @@ struct SubtitleSegment {
     std::string translatedText;
     std::string detectedLang;
     int64_t asrElapsedMs{0};
+    bool translationSkipped{false}; // 当识别语种与目标语种一致或已关闭翻译时为 true
 };
 
 struct OfflineAudioSegment {
     size_t startSample{0};
     size_t endSample{0};
+    int64_t startMs{0};
+    int64_t endMs{0};
+};
+
+struct TimedTextSentence {
+    std::string text;
     int64_t startMs{0};
     int64_t endMs{0};
 };
@@ -45,11 +52,11 @@ struct SubtitleSessionOptions {
     LanguageCode targetLang{LanguageCode::Chinese};
     bool enableTranslation{true};
     float vadThreshold{0.45f};
-    int silenceDurationMs{380};
-    int softSilenceDurationMs{180}; // 连续讲话超过 softSegmentMs 后，遇到短气口即提前自然断句
-    int softSegmentMs{3200};
-    int maxSegmentMs{5000};
-    int previewIntervalMs{800};
+    int silenceDurationMs{360};
+    int softSilenceDurationMs{160}; // 连续讲话超过 softSegmentMs 后，遇到短气口即提前自然断句
+    int softSegmentMs{2800};
+    int maxSegmentMs{5500};
+    int previewIntervalMs{480};
 };
 
 using SubtitleUpdateCallback = std::function<void(const SubtitleSegment& seg)>;
@@ -85,6 +92,7 @@ public:
 
     /// 运行时动态更新语言与翻译开关（无需重启音频流；关闭翻译时会立即取消进行中的翻译任务）
     void UpdateLiveOptions(LanguageCode sourceLang, LanguageCode targetLang, bool enableTranslation);
+    void SetTargetLanguage(LanguageCode targetLang);
     void SetTranslationEnabled(bool enabled);
 
     /// 订阅/注销实时字幕、音量电平与运行状态事件（支持多视图同时监听）
@@ -101,11 +109,20 @@ public:
     std::vector<SubtitleSegment> ProcessOfflinePcm(const std::vector<float>& pcm16k,
                                                    const SubtitleSessionOptions& options);
 
-    /// 标点引导提前切句：若文本中已出现完整句末标点且后续已有新句内容，返回切分字节位置（否则返回 npos）
-    static size_t FindSentenceSplitIndex(const std::string& text);
+    /// 标点引导提前切句：若文本中已出现完整句末标点（长句时可放宽至从句逗号/分号）且后续已有新句内容，返回切分字节位置
+    static size_t FindSentenceSplitIndex(const std::string& text, bool allowClauseSplit = false);
 
     /// 在目标切分比例附近搜索最低能量谷底，将音频裁剪点对齐到句间气口
     static size_t FindBestAudioCutPoint(const std::vector<float>& pcm16k, double targetRatio);
+
+    /// 优先利用 SenseVoice CTC 帧级词元时间戳定位句间间隙，再在 ±120ms 窗口内对齐最低能量谷底（无时间戳时回退到比例估算）
+    static size_t FindBestAudioCutPointWithSpans(const std::vector<float>& pcm16k,
+                                                 size_t splitBytePos,
+                                                 size_t totalTextBytes,
+                                                 const std::vector<AsrTokenSpan>& spans);
+
+    /// 在音频尾部指定窗口内搜索最低能量谷底，供超长语句无缝衔接切分使用，避免拦腰截断单词
+    static size_t FindTailEnergyValley(const std::vector<float>& pcm16k, size_t searchTailSamples);
 
     /// 对整段 16kHz PCM 进行离线 VAD 语音切段，返回带精确起止毫秒的片段列表
     static std::vector<OfflineAudioSegment> SegmentAudioOffline(const std::vector<float>& pcm16k,
@@ -114,18 +131,60 @@ public:
                                                                 int silenceDurationMs = 500,
                                                                 int maxSegmentMs = 14000);
 
+    /// 官方 SenseVoice merge_vad 策略：将相邻过碎短段合并为完整上下文大段（默认上限 14s），大幅提升识别与标点准确率
+    static std::vector<OfflineAudioSegment> MergeOfflineSegments(const std::vector<OfflineAudioSegment>& segments,
+                                                                 int maxMergedDurationMs = 14000,
+                                                                 int maxGapMs = 1200);
+
+    /// 利用 CTC 词元时间戳将 merge_vad 大段识别出的多句文本重新拆分为带精准起止毫秒的独立字幕条
+    static std::vector<TimedTextSentence> SplitRecognizedTextByTimestamps(const std::string& text,
+                                                                          const std::vector<AsrTokenSpan>& spans,
+                                                                          int64_t segmentStartMs,
+                                                                          int64_t segmentEndMs);
+
     /// 格式化毫秒为 "HH:MM:SS"
     static std::string FormatMsClock(int64_t ms);
 
+    /// 判断识别结果与目标翻译语言是否为同语种（同语种时直接跳过 LLM 翻译以节约算力）
+    static bool ShouldSkipTranslation(const std::string& detectedLang,
+                                      const std::string& sourceText,
+                                      LanguageCode configuredSourceLang,
+                                      LanguageCode targetLang);
+
 private:
+    struct PreviewJob {
+        uint64_t segId{0};
+        uint64_t startStreamSample{0};
+        std::vector<float> audio;
+    };
+
+    struct FinalJob {
+        uint64_t segId{0};
+        std::vector<float> audio;
+    };
+
+    struct PendingTrim {
+        bool active{false};
+        uint64_t targetSegId{0};
+        uint64_t absoluteCutSample{0};
+        uint64_t newSegId{0};
+    };
+
     void WorkerLoop();
+    void AsrWorkerLoop();
+    void EnqueuePreviewJob(uint64_t segId, uint64_t startStreamSample, const std::vector<float>& audio);
+    void EnqueueFinalJob(uint64_t segId, std::vector<float> audio);
+    void ProcessPreviewJobAsync(PreviewJob job);
     void ProcessVadChunk(const float* chunk512,
                          std::deque<std::vector<float>>& preRoll,
                          std::vector<float>& speechBuf,
                          bool& inSpeech,
                          int& silenceMs,
                          int& msSincePreview,
-                         uint64_t& currentSegId);
+                         uint64_t& currentSegId,
+                         uint64_t& speechStartStreamSample,
+                         bool asyncAsr,
+                         size_t pendingAudioSamples);
     void FinalizeSegment(uint64_t segId, std::vector<float> audioData, bool isFinal);
     bool TryPreviewOrPunctuationSplit(uint64_t& currentSegId, std::vector<float>& speechBuf);
     void EmitRecognizedSegment(uint64_t segId,
@@ -134,7 +193,7 @@ private:
                                int64_t elapsedMs,
                                bool isFinal,
                                const SubtitleSessionOptions& opts);
-    void DispatchTranslation(SubtitleSegment seg);
+    void DispatchTranslation(SubtitleSegment seg, bool isDraft = false);
 
     void NotifySubtitle(const SubtitleSegment& seg);
     void NotifyLevel(float level);
@@ -148,18 +207,36 @@ private:
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_isFileMode{false};
     std::atomic<bool> m_stopRequested{false};
-    std::thread m_workerThread;
+    std::thread m_workerThread; // VAD 实时采集消费线程（轻量零阻塞）
+    std::thread m_asrThread;    // ASR 异步推理线程（优先定稿 + Latest-Only 预览）
 
     // 音频 PCM 缓冲队列
     std::mutex m_audioMutex;
     std::condition_variable m_audioCv;
     std::vector<float> m_pendingPcm;
 
+    // 异步 ASR 调度队列（Final 优先队列 + Latest-Only 单槽预览快照）
+    std::mutex m_asrMutex;
+    std::condition_variable m_asrCv;
+    std::deque<FinalJob> m_finalQueue;
+    bool m_hasLatestPreview{false};
+    PreviewJob m_latestPreviewJob;
+    std::atomic<uint64_t> m_latestFinalizedSegId{0};
+
+    // ASR 标点切句后通知 VAD 线程无缝裁剪 speechBuf 的跨线程指令
+    std::mutex m_trimMutex;
+    PendingTrim m_pendingTrim;
+
     // 运行期会话参数
     mutable std::mutex m_optMutex;
     SubtitleSessionOptions m_options;
     std::atomic<uint64_t> m_nextSegmentId{1};
     std::atomic<uint64_t> m_latestTransSegId{0};
+    std::atomic<bool> m_translationInFlight{false};
+    std::mutex m_draftTransMutex;
+    uint64_t m_lastDraftTransSegId{0};
+    size_t m_lastDraftTransLen{0};
+    std::chrono::steady_clock::time_point m_lastDraftTransTime{};
     std::mutex m_transCancelMutex;
     std::shared_ptr<std::atomic<bool>> m_activeTransCancel;
     std::chrono::steady_clock::time_point m_lastLevelEmit{};

@@ -548,7 +548,7 @@ void SubtitleView::SaveCurrentPrefs() {
     auto cfg = m_modelManager->GetConfigManager()->GetConfig();
 
     m_modelManager->GetConfigManager()->SaveSubtitlePrefs(
-        audioSrc, "auto", cfg.subtitleTargetLang.empty() ? "zh" : cfg.subtitleTargetLang,
+        audioSrc, "auto", cfg.targetLang.empty() ? "zh" : cfg.targetLang,
         m_bilingual, m_fontSize, m_opacity, m_clickThrough);
 
     if (m_onSyncOverlayConfig) {
@@ -726,9 +726,10 @@ void SubtitleView::ToggleListening() {
 
     SubtitleSessionOptions opts;
     opts.audioSource = (audioSrcIdx == 1) ? AudioCaptureSource::Microphone : AudioCaptureSource::SystemOutput;
+    // 统一使用 TextView 中选择的目标翻译语言；源语种固定 AutoDetect，由 ASR 实时检出语种与目标语种比对决定是否跳过翻译
     opts.sourceLang = LanguageCode::AutoDetect;
     std::string cfgTgt = (m_modelManager->GetConfigManager())
-        ? m_modelManager->GetConfigManager()->GetConfig().subtitleTargetLang : "zh";
+        ? m_modelManager->GetConfigManager()->GetConfig().targetLang : "zh";
     LanguageCode tgtCode = LanguageHelper::FromCodeName(cfgTgt);
     opts.targetLang = (tgtCode == LanguageCode::AutoDetect) ? LanguageCode::Chinese : tgtCode;
     opts.enableTranslation = m_bilingual;

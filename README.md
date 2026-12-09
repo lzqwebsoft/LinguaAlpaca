@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/License-MIT-2E7D32?style=flat-square" alt="License" />
 </p>
 
-**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL-1.8** 多模态视觉模型）与 **ONNX Runtime C++** 版面分析推理引擎（搭载 **PP-DocLayoutV4**），集**端侧大模型流式打字翻译**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
+**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL-1.8** 多模态视觉模型）与 **ONNX Runtime C++** 原生推理引擎（搭载 **PP-DocLayoutV4** 版面分析、**SenseVoiceSmall-ONNX** 语音识别与 **Silero VAD** 人声端点检测），集**端侧大模型流式打字翻译**、**离线实时双语字幕与音视频文件转写**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
 
 具备启动秒开、按需模型热切换、离线 TTS 语音朗读与深浅调色板热更新。全流程坚持 **100% 本地离线计算**，彻底杜绝隐私与敏感数据外泄风险。
 
@@ -34,9 +34,10 @@
 │                               UI 表现层                                │
 │   - MainFrame (主窗口与路由调度)        - SplashScreen (现代启动页)   │
 │   - TextView (流式翻译视图)              - OcrView (多模态视觉与文档OCR)│
-│   - DictView (StarDict 查词视图)        - LogView (日志诊断监控视图)  │
-│   - SettingsView (设置与下载)           - WelcomeModelDialog (引导弹窗)│
-│   - FloatingIcon / TranslationBubble (全局划词悬浮球与智能贴边翻译气泡)│
+│   - SubtitleView (实时字幕与音频转写)    - DictView (StarDict 查词视图) │
+│   - LogView (日志诊断监控视图)           - SettingsView (设置与下载)    │
+│   - WelcomeModelDialog (引导弹窗)        - SplashScreen (现代启动页)    │
+│   - FloatingIcon / TranslationBubble / SubtitleOverlayFrame (悬浮交互)  │
 │   - AsyncTrackable / ThemeManager / IconManager (主题与线程安全设施)   │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
@@ -45,6 +46,8 @@
 │                              Core 核心层                               │
 │ ★ ModelManager (统一模型管理中枢: 进程生命周期 / 按需切换 / 探针 / 推理调度)│
 │ ├─ DocumentPipeline (PDF/文档解析流水线: 页面光栅化 / 元素切片 / Markdown 重构)│
+│ ├─ LiveSubtitleService (实时双语字幕与音频文件离线转写编排流水线)      │
+│ ├─ AudioCapture / AudioFileDecoder / AudioPlayer (系统音频采集、解码与试听)│
 │ ├─ LlamaServer (嵌入式 llama_server 线程与端口宿主)                    │
 │ ├─ LlamaClient (OpenAI 兼容的 HTTP SSE 流式通信客户端)                 │
 │ ├─ DictEngine (StarDict 离线词典索引与查询聚合引擎)                    │
@@ -60,11 +63,11 @@
                     │ (llama.cpp 原生引擎)          │ (ONNX Runtime 原生引擎)
                     ▼                               ▼
 ┌───────────────────────────────────────────────┬────────────────────────┐
-│                 Engine 引擎层                 │   DocLayoutEngine      │
-│ - LlamaCppTranslationEngine (C API 文本翻译)  │ - ONNX Runtime C++ API │
-│ - LlamaCppOcrEngine (C API 多模态 mtmd OCR)   │ - PP-DocLayoutV4 版面分析│
-│                                               │ - 空间分栏拓扑阅读排序 │
-│                                               │ - 页眉页脚双重过滤     │
+│                 Engine 引擎层                 │  ONNX Runtime 引擎层   │
+│ - LlamaCppTranslationEngine (C API 文本翻译)  │ - DocLayoutEngine      │
+│ - LlamaCppOcrEngine (C API 多模态 mtmd OCR)   │   (PP-DocLayoutV4)     │
+│ - IAsrEngine (可扩展语音识别纯虚接口)         │ - SenseVoiceAsrEngine  │
+│                                               │ - SileroVadEngine      │
 └───────────────────────────────────────────────┴────────────────────────┘
 ```
 
@@ -104,6 +107,12 @@ LinguaAlpaca/
     │   ├── Downloader.hpp/.cpp  # 异步 HTTP 模型断点续传下载器
     │   ├── document/            # 复杂文档智能版面与转写流水线
     │   │   └── DocumentPipeline.hpp/.cpp # 元素切片、VLM 转写与 Markdown 拓扑拼接
+    │   ├── audio/               # 跨平台原生音频采集、文件解码与试听播放模块
+    │   │   ├── AudioCaptureService.hpp/.cpp # 系统外放 (ScreenCaptureKit / WASAPI) 与麦克风采集
+    │   │   ├── AudioFileDecoder.hpp/.cpp    # 零 FFmpeg 原生音视频解码 (AudioToolbox / Media Foundation)
+    │   │   └── AudioPlayerService.hpp/.cpp  # 原生音视频试听播放器 (AVFoundation / WinMM)
+    │   ├── subtitle/            # 实时双语字幕与音频文件转写编排模块
+    │   │   └── LiveSubtitleService.hpp/.cpp # VAD 分句、标点提前切句、离线转写与流式翻译调度
     │   ├── pdf/                 # PDF 渲染与光栅化模块
     │   │   └── PdfHelper.hpp/.cpp        # 跨平台 PDF 多页高保真渲染与图像光栅化工具
     │   ├── dict/                # StarDict 词典核心引擎
@@ -117,7 +126,10 @@ LinguaAlpaca/
     │
     ├── engine/              # 【原生引擎层】
     │   ├── IEngine.hpp      # 引擎纯虚接口 (ITranslationEngine, IOcrEngine)
+    │   ├── IAsrEngine.hpp   # 语音识别抽象接口 (预留 Whisper / Cohere 等扩展)
     │   ├── DocLayoutEngine.hpp/.cpp # ★ 基于 ONNX Runtime C++ 的 PP-DocLayoutV4 版面分析引擎
+    │   ├── SenseVoiceAsrEngine.hpp/.cpp # ★ 基于 ONNX Runtime 的 SenseVoiceSmall 语音识别引擎
+    │   ├── SileroVadEngine.hpp/.cpp     # ★ 基于 ONNX Runtime 的 Silero VAD 人声端点检测引擎
     │   ├── LlamaCppTranslationEngine.hpp/.cpp # 原生 C API 文本翻译引擎
     │   └── LlamaCppOcrEngine.hpp/.cpp         # 原生多模态 C API 视觉 OCR (mtmd) 引擎
     │
@@ -126,6 +138,7 @@ LinguaAlpaca/
     │   ├── MainFrame.hpp/.cpp # 主窗口框架 (路由切换、无边框窗体控制与按需模型加载驱动)
     │   ├── TextView.hpp/.cpp  # 文本流式翻译视图 (打字机效果、实时状态 Badge、快捷朗读)
     │   ├── OcrView.hpp/.cpp   # 图片 OCR 视觉识别视图 (拖拽/剪贴板粘贴上传、6大模式、一键联动翻译)
+    │   ├── SubtitleView.hpp/.cpp # 实时双语字幕与音频文件转写视图 (电平/进度、试听同步高亮、SRT导出)
     │   ├── DictView.hpp/.cpp  # StarDict 离线词典检索与管理视图 (实时前缀推荐补全)
     │   ├── LogView.hpp/.cpp   # 系统运行与服务诊断实时日志视图 (等级过滤、导出清空)
     │   ├── SettingsView.hpp/.cpp # 模型配置、硬件加速、划词、词典与主题偏好设置
@@ -141,6 +154,7 @@ LinguaAlpaca/
     │       ├── AppTaskBarIcon.hpp/.cpp      # 系统托盘与状态栏菜单控制器
     │       ├── FloatingIconFrame.hpp/.cpp   # 分层抗锯齿悬浮划词图标
     │       ├── TranslationBubbleFrame.hpp/.cpp # 智能多屏贴边悬浮翻译气泡 (折叠/TTS/缩放)
+    │       ├── SubtitleOverlayFrame.hpp/.cpp   # 独立置顶透明悬浮字幕窗 (自动换行/穿透锁/Z轴工具栏)
     │       ├── CardPanel.hpp/.cpp           # 现代化卡片容器组件 (支持多视图切换)
     │       ├── CustomButton.hpp/.cpp        # 自绘制圆角胶囊按钮 (支持多种风格与矢量图标)
     │       ├── CustomChoice.hpp/.cpp        # 自绘制圆角下拉选择框
@@ -149,7 +163,7 @@ LinguaAlpaca/
     │       ├── OcrProgressPanel.hpp/.cpp    # 批量多页文档解析进度卡片与交互面板
     │       ├── TextCtrl.hpp/.cpp            # 现代化多行富文本编辑器 (内置平滑细滚动条)
     │       ├── ScrollBar.hpp/.cpp           # 现代化自绘制细条圆角滑动条
-    │       ├── SidebarNav.hpp/.cpp          # 侧边导航栏 (文本, OCR, 词典, 日志, 设置)
+    │       ├── SidebarNav.hpp/.cpp          # 侧边导航栏 (文本, OCR, 字幕, 词典, 日志, 设置)
     │       ├── StatusBadge.hpp/.cpp         # 实时服务状态彩色徽标
     │       ├── LanguageBar.hpp/.cpp         # 语言选择器与一键互换工具条
     │       ├── SuggestListBox.hpp/.cpp      # 词典前缀补全下拉浮动推荐列表
@@ -214,6 +228,49 @@ LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV4
    - **图片自适应排版**：插图与图表自动归档至 `imgs/`，采用居中与百分比宽度自适应 HTML 标签（`<div style="text-align: center;"><img ... width="XX%" /></div>`），包含微型图标保底（$\ge 25\%$）与通栏吸顶（$\ge 80\% \rightarrow 100\%$）保护；
    - **富文本结构化**：表格转标准 Markdown/HTML，公式转标准 LaTeX（`$$...$$`），标题自动按深度分级（`#` / `##`）；
    - **一键中英对照翻译**：支持在转换 Markdown 过程中，联动内置 Hy-MT3 离线翻译大模型，直接将英文 PDF 转换为高质量中文 Markdown。
+
+---
+
+## 🎙️ 离线实时双语字幕与音频文件转写 (SenseVoiceSmall + Silero VAD + Hy-MT3)
+
+LinguaAlpaca 基于 **ONNX Runtime C++ 原生引擎** 集成了 **SenseVoiceSmall-ONNX**（中/英/日/韩/粤多语种语音识别）与 **Silero VAD**（神经网络人声端点检测），并预留 `IAsrEngine` 抽象接口。无需任何云端 API 或外部 FFmpeg，即可实现**系统外放实时双语字幕**与**本地音视频文件离线转写**：
+
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                       离线实时双语字幕 & 音视频文件转写流水线                          │
+│                                                                                        │
+│   系统外放音频 (ScreenCaptureKit / WASAPI) │ 麦克风输入 │ 本地音视频文件 (.mp3/.mp4等) │
+│                                            │                                           │
+│                                            ▼ (16kHz 单声道 Float32 PCM)                │
+│   【阶段 1: Silero VAD 人声端点检测 & 标点引导提前切句】                               │
+│     - 256ms 预缓冲防吞字，自然停顿 / 自适应气口 / 句末标点+能量谷底精准切句            │
+│     - 未配置 Silero VAD 时自动降级为 RMS 能量静音检测，零配置开箱即用                  │
+│                                            │                                           │
+│                                            ▼                                           │
+│   【阶段 2: SenseVoiceSmall-ONNX 端侧语音识别】                                        │
+│     - 纯 C++ 80-bin Log-Mel Fbank + LFR(7,6) + am.mvn CMVN + CTC Greedy 解码           │
+│     - 自动识别语种与标点 (ITN)，按需延迟加载且关闭遥测，闲置零开销                     │
+│                                            │                                           │
+│                                            ▼                                           │
+│   【阶段 3: Hy-MT3 实时流式双语翻译 & 交互展示】                                       │
+│     - 双语模式：取消积压旧句，流式翻译最新语音；单语模式：即时停译，直接显示原语句     │
+│     - 悬浮字幕窗 (SubtitleOverlayFrame) + 控制台历史记录 + 试听同步高亮 + 精准 SRT 导出│
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 核心特性一览
+
+1. **系统外放 / 麦克风实时双语字幕**：
+   - **原生零驱动采集**：macOS 采用系统原生 `ScreenCaptureKit`（无需安装 BlackHole 等虚拟声卡），Windows 采用原生 `WASAPI Loopback`，直接捕获电脑播放的视频、会议、播客外放语音。
+   - **跟声低延迟与防回闪**：结合 `Silero VAD` 自适应气口切句、**标点引导提前切句 + 能量谷底音频裁剪**，以及严格递增句号 `segId` 过滤，杜绝前一句译文回闪覆盖正在说的新句。
+2. **独立置顶透明悬浮字幕窗 (`SubtitleOverlayFrame`)**：
+   - 主窗口最小化或隐藏至托盘后依然常驻顶层显示，支持全桌面空间（macOS FullScreen Auxiliary）。
+   - **稳定排版**：统一正体字号、固定双语上下槽位、中英文智能居中自动换行、底边锚定自适应窗口高度。
+   - **Z 轴浮层悬停工具栏 & 鼠标穿透锁定**：悬停在右上角叠绘快捷栏（启停 / 双单语切换 / 字号 `A-`/`A+` / 穿透锁定 / 隐藏），不挤占文本高度；开启「鼠标穿透锁定」后彻底穿透点击，看全屏视频或文档零误触，并可通过控制台或系统托盘菜单随时解锁。
+3. **本地音视频文件离线转写与试听核对**：
+   - **零 FFmpeg 原生解码**：macOS `AudioToolbox` / Windows `Media Foundation` + 内置 WAV 解码器，支持拖拽或浏览导入 `.wav / .mp3 / .m4a / .aac / .flac / .mp4 / .mov` 等音视频文件。
+   - **精准时间轴 SRT 导出**：离线 VAD 切分保留每句音频真实毫秒起止时间（`HH:MM:SS,mmm --> HH:MM:SS,mmm`），一键导出标准 `.srt` 外挂字幕或复制全文。
+   - **双向同步试听核对**：内置原生音频试听条（播放/暂停、自绘可拖拽进度条、`-5s / +5s` 快退快进），播放时**差量高亮当前正在念的字幕段落**并自动定位（带 4 秒用户手动滚动保护期，绝不抢夺滚动条）；**单击任意字幕段落可反跳音频进度**，实现“听音定位字幕 + 点字定位音频”高效校对。
 
 ---
 
@@ -328,10 +385,12 @@ cmake --build build --config Release --target package_mac
 
 - **[wxWidgets 3.3.4](https://www.wxwidgets.org/)**：现代化跨平台 GUI 原生组件框架、Direct2D/GDI+ 渲染与 High-DPI 缩放支持。
 - **[llama.cpp](https://github.com/ggerganov/llama.cpp)**：提供超高吞吐量的嵌入式 `llama_server`、CPU/Vulkan GPU 后端推理引擎与多模态 mtmd 视觉架构。
-- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV4 端到端版面分析与阅读顺序预测。
+- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV4 版面分析、SenseVoiceSmall 语音识别与 Silero VAD 端点检测。
 - **[Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)**：腾讯混元开源的第三代 1.8B 高性能多语言翻译大模型，支持 102 种语言互译。
 - **[PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF)**：百度开源的高精度端到端多模态视觉文档解析大模型。
 - **[PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx)**：百度飞桨开源的 25 类端到端文档版面分析模型，支持四边形直接回归与 D²RO 双关系阅读顺序预测（同时向后兼容 V2/V3）。
+- **[SenseVoiceSmall-ONNX](https://huggingface.co/haixuantao/SenseVoiceSmall-onnx)**：阿里通义实验室开源的多语种语音识别模型（ONNX 量化版，原生支持中/英/日/韩/粤语音识别与自动标点 ITN）。
+- **[Silero VAD ONNX](https://huggingface.co/onnx-community/silero-vad)**：轻量级高精度神经网络语音活动检测（VAD）模型，用于实时字幕与长音频离线切分。
 - **[StarDict 词典生态](https://stardict.uber.space/)**：提供庞大丰富的离线双语字典生态与高速索引数据。
 - **[nlohmann/json](https://github.com/nlohmann/json)**：现代 C++ 工业级 JSON 序列化与反序列化库。
 - **[Catch2](https://github.com/catchorg/Catch2)**：现代化 C++ 单元测试与断言框架。

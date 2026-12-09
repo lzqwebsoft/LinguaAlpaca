@@ -132,6 +132,14 @@ set(CORE_SOURCES
     src/core/pdf/PdfHelper.cpp
     src/core/document/DocumentPipeline.hpp
     src/core/document/DocumentPipeline.cpp
+    src/core/audio/AudioCaptureService.hpp
+    src/core/audio/AudioCaptureService.cpp
+    src/core/audio/AudioFileDecoder.hpp
+    src/core/audio/AudioFileDecoder.cpp
+    src/core/audio/AudioPlayerService.hpp
+    src/core/audio/AudioPlayerService.cpp
+    src/core/subtitle/LiveSubtitleService.hpp
+    src/core/subtitle/LiveSubtitleService.cpp
     src/core/VersionChecker.hpp
     src/core/VersionChecker.cpp
 )
@@ -144,6 +152,11 @@ set(ENGINE_SOURCES
     src/engine/LlamaCppOcrEngine.cpp
     src/engine/DocLayoutEngine.hpp
     src/engine/DocLayoutEngine.cpp
+    src/engine/IAsrEngine.hpp
+    src/engine/SenseVoiceAsrEngine.hpp
+    src/engine/SenseVoiceAsrEngine.cpp
+    src/engine/SileroVadEngine.hpp
+    src/engine/SileroVadEngine.cpp
 )
 
 set(UI_SOURCES
@@ -189,6 +202,8 @@ set(UI_SOURCES
     src/ui/widgets/FloatingIconFrame.cpp
     src/ui/widgets/TranslationBubbleFrame.hpp
     src/ui/widgets/TranslationBubbleFrame.cpp
+    src/ui/widgets/SubtitleOverlayFrame.hpp
+    src/ui/widgets/SubtitleOverlayFrame.cpp
     src/ui/widgets/SplitterWindow.hpp
     src/ui/widgets/SplitterWindow.cpp
     src/ui/widgets/TextCtrl.hpp
@@ -205,6 +220,8 @@ set(UI_SOURCES
     src/ui/TextView.cpp
     src/ui/OcrView.hpp
     src/ui/OcrView.cpp
+    src/ui/SubtitleView.hpp
+    src/ui/SubtitleView.cpp
     src/ui/DictView.hpp
     src/ui/DictView.cpp
     src/ui/LogView.hpp
@@ -274,7 +291,7 @@ else()
 endif()
 
 if(WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE ole32 oleaut32 windowsapp)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ole32 oleaut32 windowsapp mfplat mfreadwrite mfuuid winmm)
     # 自动仅复制 Windows 程序实际依赖的动态链接库 (Runtime DLLs) 及 llama-server, onnxruntime.dll, pdfium.dll, WebView2Loader.dll
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND}
@@ -320,6 +337,7 @@ elseif(APPLE)
         src/core/AppVersion.cpp
         src/ui/widgets/FloatingIconFrame.cpp
         src/ui/widgets/TranslationBubbleFrame.cpp
+        src/ui/widgets/SubtitleOverlayFrame.cpp
         src/ui/widgets/TextCtrl.cpp
         src/ui/theme/IconManager.cpp
         src/ui/theme/PlatformThemeHelper.cpp
@@ -331,13 +349,19 @@ elseif(APPLE)
     set_source_files_properties(
         src/core/WinTtsHelper.cpp
         src/core/PlatformHelper.cpp
+        src/core/audio/AudioCaptureService.cpp
+        src/core/audio/AudioPlayerService.cpp
         PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
     )
     target_link_libraries(${PROJECT_NAME} PRIVATE
         "-framework Cocoa"
+        "-framework QuartzCore"
         "-framework ApplicationServices"
         "-framework Carbon"
         "-framework AVFoundation"
+        "-framework AudioToolbox"
+        "-framework ScreenCaptureKit"
+        "-framework CoreMedia"
     )
 endif()
 

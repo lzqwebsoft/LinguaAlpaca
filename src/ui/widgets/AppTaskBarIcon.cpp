@@ -17,6 +17,9 @@ AppTaskBarIcon::AppTaskBarIcon(MainFrame* mainFrame)
     Bind(wxEVT_TASKBAR_LEFT_UP, &AppTaskBarIcon::OnLeftClick, this);
     Bind(wxEVT_TASKBAR_LEFT_DCLICK, &AppTaskBarIcon::OnLeftClick, this);
     Bind(wxEVT_MENU, &AppTaskBarIcon::OnShowMain, this, ID_TRAY_SHOW);
+    Bind(wxEVT_MENU, &AppTaskBarIcon::OnToggleSubtitle, this, ID_TRAY_TOGGLE_SUBTITLE);
+    Bind(wxEVT_MENU, &AppTaskBarIcon::OnToggleOverlay, this, ID_TRAY_TOGGLE_OVERLAY);
+    Bind(wxEVT_MENU, &AppTaskBarIcon::OnUnlockOverlay, this, ID_TRAY_UNLOCK_OVERLAY);
     Bind(wxEVT_MENU, &AppTaskBarIcon::OnExit, this, ID_TRAY_EXIT);
 }
 
@@ -35,6 +38,15 @@ void AppTaskBarIcon::UpdateLanguage() {
 wxMenu* AppTaskBarIcon::CreatePopupMenu() {
     wxMenu* menu = new wxMenu();
     menu->Append(ID_TRAY_SHOW, TR("tray.show"));
+    menu->AppendSeparator();
+    bool running = m_mainFrame && m_mainFrame->IsSubtitleRunning();
+    bool overlayShown = m_mainFrame && m_mainFrame->IsSubtitleOverlayShown();
+    bool overlayLocked = m_mainFrame && m_mainFrame->IsSubtitleOverlayLocked();
+    menu->Append(ID_TRAY_TOGGLE_SUBTITLE, running ? TR("tray.subtitle_stop") : TR("tray.subtitle_start"));
+    menu->Append(ID_TRAY_TOGGLE_OVERLAY, overlayShown ? TR("tray.overlay_hide") : TR("tray.overlay_show"));
+    if (overlayLocked) {
+        menu->Append(ID_TRAY_UNLOCK_OVERLAY, TR("tray.overlay_unlock"));
+    }
     menu->AppendSeparator();
     menu->Append(ID_TRAY_EXIT, TR("tray.exit"));
     return menu;
@@ -57,6 +69,36 @@ void AppTaskBarIcon::OnShowMain(wxCommandEvent& WXUNUSED(event)) {
         wxTheApp->CallAfter([this]() {
             if (m_mainFrame) {
                 m_mainFrame->RestoreAndFocus();
+            }
+        });
+    }
+}
+
+void AppTaskBarIcon::OnToggleSubtitle(wxCommandEvent& WXUNUSED(event)) {
+    if (m_mainFrame && wxTheApp) {
+        wxTheApp->CallAfter([this]() {
+            if (m_mainFrame) {
+                m_mainFrame->ToggleLiveSubtitle();
+            }
+        });
+    }
+}
+
+void AppTaskBarIcon::OnToggleOverlay(wxCommandEvent& WXUNUSED(event)) {
+    if (m_mainFrame && wxTheApp) {
+        wxTheApp->CallAfter([this]() {
+            if (m_mainFrame) {
+                m_mainFrame->ToggleSubtitleOverlay();
+            }
+        });
+    }
+}
+
+void AppTaskBarIcon::OnUnlockOverlay(wxCommandEvent& WXUNUSED(event)) {
+    if (m_mainFrame && wxTheApp) {
+        wxTheApp->CallAfter([this]() {
+            if (m_mainFrame) {
+                m_mainFrame->UnlockSubtitleOverlay();
             }
         });
     }

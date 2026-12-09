@@ -1,8 +1,8 @@
 {
   "_meta": {
     "code": "zh_CN",
-    "name": "简体中文",
-    "fallback": "zh_CN"
+    "fallback": "zh_CN",
+    "name": "简体中文"
   },
   "about": {
     "app_name": "LinguaAlpaca 灵驼译",
@@ -86,6 +86,13 @@
   },
   "core": {
     "model": {
+      "asr_failed": "SenseVoiceSmall 语音识别模型加载失败: {0}",
+      "asr_loaded": "SenseVoiceSmall ONNX 语音识别模型已就绪",
+      "asr_loading": "正在加载 SenseVoiceSmall 语音识别模型...",
+      "asr_missing": "SenseVoiceSmall 语音识别模型未配置或文件不存在",
+      "asr_not_ready": "语音识别模型待机（按需加载）",
+      "asr_ready": "SenseVoiceSmall ONNX 模型就绪",
+      "asr_unconfigured": "语音识别模型未配置",
       "layout_failed": "PP-DocLayout 模型加载失败: {0}",
       "layout_loaded": "PP-DocLayout ONNX 模型已成功就绪",
       "layout_loading": "正在加载 PP-DocLayout 版面分析模型...",
@@ -299,6 +306,7 @@
     "log": "日志",
     "ocr": "OCR",
     "settings": "设置",
+    "subtitle": "字幕",
     "text": "文本"
   },
   "ocr": {
@@ -441,6 +449,21 @@
       "url_pending": "OpenAI 兼容 API 接口: 待启动后分配",
       "url_unconfigured": "OpenAI 兼容接口: 待配置并启动后分配"
     },
+    "asr": {
+      "footer_tip": "说明: 采用 ONNX Runtime 原生驱动 SenseVoiceSmall (中/英/日/韩/粤语音识别) 与 Silero VAD 端点检测，全离线低内存运行。",
+      "model_label": "语音模型",
+      "path_placeholder": "选择 SenseVoiceSmall .onnx 文件或模型目录 (含 tokens.json / am.mvn)",
+      "save_btn": "保存语音配置",
+      "status_loaded": "● 已加载 (ONNX 运行时)",
+      "status_missing": "● 模型文件未找到",
+      "status_ready_lazy": "● 模型就绪 (按需加载)",
+      "test_btn": "测试模型加载",
+      "title": "语音识别与 VAD 模型 (ASR & Silero VAD ONNX)",
+      "vad_fallback_hint": "提示：未配置 Silero VAD 模型路径，运行时将自动降级为 RMS 能量静音检测",
+      "vad_label": "人声检测",
+      "vad_placeholder": "可选：选择 Silero VAD .onnx 文件或目录 (留空自动降级能量检测)",
+      "vad_ready_hint": "✓ 已检测到 Silero VAD ONNX 神经网络人声端点检测模型（精准切分静音与句末）"
+    },
     "compute_accel": "计算加速",
     "context": "上下文",
     "dict": {
@@ -465,11 +488,13 @@
       "word_count_pill": "{0} 词"
     },
     "dlg": {
+      "browse_asr": "选择 SenseVoiceSmall ONNX 模型文件",
       "browse_dict_dir": "选择 StarDict 词典存放目录",
       "browse_layout": "选择 PP-DocLayout 版面分析模型文件",
       "browse_mmproj": "选择 mmproj 视觉投影器文件路径",
       "browse_ocr": "选择 OCR 主模型文件路径",
-      "browse_trans": "选择 GGUF 翻译大模型文件"
+      "browse_trans": "选择 GGUF 翻译大模型文件",
+      "browse_vad": "选择 Silero VAD ONNX 模型文件"
     },
     "gpu": {
       "accel": "GPU 硬件加速 (-ngl 99)",
@@ -506,6 +531,11 @@
     },
     "msg": {
       "api_copied": "{0} API 接口端点已复制到剪贴板：\n{1}",
+      "asr_invalid_path": "请先指定有效的 SenseVoiceSmall .onnx 文件或包含 model_quant.onnx / tokens.json 的目录路径！",
+      "asr_saved": "语音识别与 VAD 模型配置已保存并正在装载！",
+      "asr_saved_missing": "配置已保存。提示：当前指定的 SenseVoiceSmall 模型路径尚未找到有效 .onnx 文件。",
+      "asr_test_failed": "SenseVoiceSmall 模型加载失败:\n{0}",
+      "asr_test_ok": "语音识别模型测试成功！\nASR 模型: {0}\n{1}",
       "dict_rescanned": "扫描完成，已加载 {0} 本词典！",
       "dict_saved": "词典目录设置已保存并重新扫描！",
       "layout_invalid_path": "请先指定有效的 PP-DocLayout .onnx 模型文件或所在目录路径！",
@@ -539,7 +569,10 @@
       "trans_started": "翻译模型服务已成功启动！\n运行端口: {0}\nAPI端点: http://127.0.0.1:{0}/v1/chat/completions",
       "trans_stopped": "翻译模型服务已停止。",
       "trans_test_failed": "翻译模型测试失败: {0}",
-      "trans_test_ok": "翻译模型运行正常！\n端口: {0}\n端点: http://127.0.0.1:{0}/v1/chat/completions"
+      "trans_test_ok": "翻译模型运行正常！\n端口: {0}\n端点: http://127.0.0.1:{0}/v1/chat/completions",
+      "vad_test_failed": "Silero VAD: 加载失败 ({0})，运行时将降级能量检测",
+      "vad_test_fallback": "Silero VAD: 未配置（运行时自动使用 RMS 能量静音检测）",
+      "vad_test_ok": "Silero VAD: 加载成功 ({0})"
     },
     "ngl_layers": "-ngl 层数",
     "ocr": {
@@ -663,6 +696,103 @@
     "ready": "●  已就绪",
     "trans_unconfigured": "●  翻译模型未配置"
   },
+  "subtitle": {
+    "audio_source": "音频源",
+    "badge": {
+      "asr_loading": "● ASR 加载中",
+      "asr_missing": "● ASR 未配置",
+      "asr_ready": "● ASR 已加载",
+      "asr_standby": "● ASR 待机",
+      "trans_loading": "● 翻译加载中",
+      "trans_missing": "● 翻译未配置",
+      "trans_ready": "● 翻译已就绪",
+      "trans_standby": "● 翻译待机"
+    },
+    "btn": {
+      "copy_all": "复制全部",
+      "export_srt": "导出 SRT",
+      "start": "开始实时字幕",
+      "stop": "停止监听",
+      "toggle_overlay": "悬浮字幕窗口"
+    },
+    "dlg": {
+      "export_srt": "导出 SRT 字幕文件"
+    },
+    "draft": {
+      "idle": "等待音频输入...",
+      "live": "识别中: {0}"
+    },
+    "err": {
+      "asr_load_failed": "语音识别模型加载失败: {0}",
+      "asr_unconfigured": "尚未配置 SenseVoiceSmall ONNX 语音识别模型",
+      "manager_uninit": "模型管理器未初始化"
+    },
+    "file": {
+      "btn_start": "开始转写",
+      "btn_stop": "停止转写",
+      "dlg_title": "选择要提取文本的音频或视频文件",
+      "err_decode": "音频解码失败: {0}",
+      "label": "音频文件",
+      "msg_not_found": "指定的音频文件不存在，请重新选择有效文件。",
+      "placeholder": "选择或拖入本地音视频文件 (.wav / .mp3 / .m4a / .flac / .mp4)...",
+      "progress_bar_status": "转写中 {0}% ({1} / {2}) · 第 {3}/{4} 段",
+      "status_cancelled": "已停止文件转写",
+      "status_decoding": "正在解码音频文件并重采样为 16kHz...",
+      "status_done": "转写完成 · 共提取 {0} 条字幕记录（可直接复制或导出精准时间轴 SRT）",
+      "status_processing": "正在识别 {0} - {1} ...",
+      "status_ready": "就绪 · 选择或拖入本地音频/视频文件，离线提取文本与双语时间轴字幕",
+      "status_segmenting": "正在进行人声端点检测 (VAD) 与语音切片..."
+    },
+    "history": {
+      "placeholder": "点击「开始实时字幕」后，识别到的原文与双语译文将按时间戳实时记录于此...",
+      "title": "实时字幕记录"
+    },
+    "msg": {
+      "asr_missing": "尚未配置 SenseVoiceSmall ONNX 语音识别模型。\n是否立即前往「系统设置」配置模型路径？",
+      "export_empty": "当前尚无已完成的字幕记录可供导出。",
+      "export_failed": "无法写入目标字幕文件，请检查目录写入权限。",
+      "perm_prompt": "请在 macOS「系统设置 → 隐私与安全性 → 录屏与系统音频录音」中勾选 LinguaAlpaca 后重新开启。",
+      "title": "实时字幕"
+    },
+    "opt": {
+      "bilingual": "双语对照",
+      "click_through": "鼠标穿透锁定"
+    },
+    "overlay": {
+      "paused": "实时字幕已暂停 · 悬停点击播放按钮开启",
+      "waiting": "正在聆听语音..."
+    },
+    "perm": {
+      "missing": "● 缺少系统音频权限",
+      "open_settings": "去授权"
+    },
+    "player": {
+      "back_tip": "快退 5 秒",
+      "fwd_tip": "快进 5 秒",
+      "label": "音频试听",
+      "pause_tip": "暂停试听",
+      "play_tip": "播放音频试听核对"
+    },
+    "source": {
+      "file": "音频文件转写",
+      "mic": "麦克风输入",
+      "system": "系统外放音频"
+    },
+    "src_lang": "源语言",
+    "status": {
+      "copied": "已复制全部字幕记录到剪贴板",
+      "exported": "已成功导出 SRT 字幕文件",
+      "listening": "正在监听音频...",
+      "loading_asr": "正在加载 SenseVoiceSmall 语音识别模型，请稍候...",
+      "ready": "就绪 · 监听系统外放音频或麦克风，全离线本地识别并生成双语字幕",
+      "running_energy": "监听中 · SenseVoiceSmall ONNX + RMS 能量分句",
+      "running_vad": "监听中 · SenseVoiceSmall ONNX + Silero VAD 神经网络分句",
+      "start_failed": "启动音频采集失败，请检查系统音频权限或设备状态",
+      "stopped": "已停止监听"
+    },
+    "tgt_lang": "译为",
+    "title": "实时双语字幕"
+  },
   "text": {
     "btn": {
       "copy_target": "复制译文",
@@ -700,7 +830,12 @@
   },
   "tray": {
     "exit": "退出",
-    "show": "显示主界面"
+    "overlay_hide": "隐藏悬浮字幕",
+    "overlay_show": "显示悬浮字幕",
+    "overlay_unlock": "解除悬浮字幕穿透锁定",
+    "show": "显示主界面",
+    "subtitle_start": "开启实时字幕",
+    "subtitle_stop": "停止实时字幕"
   },
   "welcome": {
     "footer": "全本地端侧离线运算 · 零云端数据交互 · 彻底保护隐私安全",

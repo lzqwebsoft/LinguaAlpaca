@@ -18,6 +18,9 @@ namespace LinguaAlpaca {
 
 class DocLayoutEngine;
 class DocumentPipeline;
+class IAsrEngine;
+class SileroVadEngine;
+class LiveSubtitleService;
 
 class ModelManager : public std::enable_shared_from_this<ModelManager> {
 public:
@@ -86,6 +89,9 @@ public:
     std::shared_ptr<DictEngine> GetDictEngine() const { return m_dictEngine; }
     std::shared_ptr<DocLayoutEngine> GetDocLayoutEngine() const { return m_layoutEngine; }
     std::shared_ptr<DocumentPipeline> GetDocumentPipeline();
+    std::shared_ptr<IAsrEngine> GetAsrEngine() const { return m_asrEngine; }
+    std::shared_ptr<SileroVadEngine> GetVadEngine() const { return m_vadEngine; }
+    std::shared_ptr<LiveSubtitleService> GetLiveSubtitleService();
 
 private:
     std::shared_ptr<ConfigManager> m_configManager;
@@ -96,7 +102,12 @@ private:
     std::shared_ptr<DictEngine> m_dictEngine;
     std::shared_ptr<DocLayoutEngine> m_layoutEngine;
     std::shared_ptr<DocumentPipeline> m_documentPipeline;
+    std::shared_ptr<IAsrEngine> m_asrEngine;
+    std::shared_ptr<SileroVadEngine> m_vadEngine;
+    std::shared_ptr<LiveSubtitleService> m_liveSubtitleService;
     mutable std::mutex m_pipelineMutex;
+    std::atomic<bool> m_isAsrSwitching{false};
+    mutable std::mutex m_asrSwitchMutex;
 
     std::shared_ptr<std::atomic<bool>> m_aliveToken;
     std::atomic<bool> m_isTransSwitching{false};

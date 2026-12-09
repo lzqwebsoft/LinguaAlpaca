@@ -1,0 +1,751 @@
+#pragma execution_character_set("utf-8")
+#include "SubtitleOverlayFrame.hpp"
+
+#include "core/I18n.hpp"
+#include "../theme/AppIcons.hpp"
+#include "../theme/IconManager.hpp"
+#include "../theme/Theme.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <wx/dcbuffer.h>
+#include <wx/display.h>
+#include <wx/graphics.h>
+
+#ifdef __APPLE__
+#import <Cocoa/Cocoa.h>
+#elif defined(__WXMSW__)
+#include <windows.h>
+#endif
+
+namespace LinguaAlpaca::UI {
+
+SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelManager, wxWindow* parent)
+    : wxFrame(parent, wxID_ANY, "", wxDefaultPosition, dip(760, 108),
+              wxFRAME_NO_TASKBAR | wxSTAY_ON_TOP | wxBORDER_NONE)
+    , m_modelManager(std::move(modelManager)) {
+    SetBackgroundStyle(wxBG_STYLE_PAINT);
+    SetClientSize(dip(760, 108));
+
+    LoadInitialPrefs();
+    SetupPlatformWindow();
+    PositionAtBottomCenter();
+    UpdateToolbarLayout();
+
+    if (m_modelManager) {
+        m_subtitleService = m_modelManager->GetLiveSubtitleService();
+    }
+
+    if (m_subtitleService) {
+        m_isRunning = m_subtitleService->IsRunning();
+        m_subListenerId = m_subtitleService->AddSubtitleListener(
+            BindUi([this](const SubtitleSegment& seg) {
+                HandleSegment(seg);
+            }));
+        m_stateListenerId = m_subtitleService->AddStateListener(
+            BindUi([this](bool running, const std::string&) {
+                m_isRunning = running;
+                if (!running) {
+                    m_silenceTimer.Stop();
+                    m_activeSegmentId = 0;
+                }
+                if (IsShown()) {
+                    Refresh(false);
+                }
+            }));
+    }
+
+    m_langCallbackId = I18nManager::GetInstance().AddLanguageChangedCallback([this](const std::string&) {
+        if (IsShown()) {
+            Refresh(false);
+        }
+    });
+
+    m_silenceTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+        m_sourceText.clear();
+        m_translatedText.clear();
+        m_isDraft = false;
+        if (IsShown()) {
+            UpdateDynamicHeight();
+            Refresh(false);
+        }
+    });
+
+    Bind(wxEVT_PAINT, &SubtitleOverlayFrame::OnPaint, this);
+    Bind(wxEVT_LEFT_DOWN, &SubtitleOverlayFrame::OnLeftDown, this);
+    Bind(wxEVT_LEFT_UP, &SubtitleOverlayFrame::OnLeftUp, this);
+    Bind(wxEVT_MOTION, &SubtitleOverlayFrame::OnMouseMove, this);
+    Bind(wxEVT_ENTER_WINDOW, &SubtitleOverlayFrame::OnMouseEnter, this);
+    Bind(wxEVT_LEAVE_WINDOW, &SubtitleOverlayFrame::OnMouseLeave, this);
+    Bind(wxEVT_MOUSE_CAPTURE_LOST, &SubtitleOverlayFrame::OnMouseCaptureLost, this);
+    Bind(wxEVT_SIZE, &SubtitleOverlayFrame::OnSize, this);
+}
+
+SubtitleOverlayFrame::~SubtitleOverlayFrame() {
+    if (m_silenceTimer.IsRunning()) {
+        m_silenceTimer.Stop();
+    }
+    if (m_langCallbackId != 0) {
+        I18nManager::GetInstance().RemoveLanguageChangedCallback(m_langCallbackId);
+        m_langCallbackId = 0;
+    }
+    if (m_subtitleService) {
+        if (m_subListenerId != 0) m_subtitleService->RemoveSubtitleListener(m_subListenerId);
+        if (m_stateListenerId != 0) m_subtitleService->RemoveStateListener(m_stateListenerId);
+    }
+}
+
+void SubtitleOverlayFrame::LoadInitialPrefs() {
+    if (!m_modelManager || !m_modelManager->GetConfigManager()) return;
+    auto cfg = m_modelManager->GetConfigManager()->GetConfig();
+    m_bilingual = cfg.subtitleBilingual;
+    m_fontSize = std::clamp(cfg.subtitleFontSize, 12, 36);
+    m_opacityPercent = std::clamp(cfg.subtitleOpacity, 40, 100);
+    m_clickThrough = cfg.subtitleClickThrough;
+}
+
+void SubtitleOverlayFrame::SetupPlatformWindow() {
+#ifdef __APPLE__
+    NSView* nsview = (NSView*)GetHandle();
+    if (nsview) {
+        NSWindow* nswin = [nsview window];
+        if (nswin) {
+            [nswin setLevel:NSFloatingWindowLevel];
+            [nswin setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                         NSWindowCollectionBehaviorFullScreenAuxiliary];
+            [nswin setHidesOnDeactivate:NO];
+            [nswin setOpaque:NO];
+            [nswin setBackgroundColor:[NSColor clearColor]];
+            [nswin setHasShadow:YES];
+        }
+    }
+#endif
+    ApplyPlatformOpacity(m_opacityPercent);
+    ApplyPlatformClickThrough(m_clickThrough);
+}
+
+void SubtitleOverlayFrame::ApplyPlatformClickThrough(bool locked) {
+#ifdef __APPLE__
+    NSView* nsview = (NSView*)GetHandle();
+    if (nsview) {
+        NSWindow* nswin = [nsview window];
+        if (nswin) {
+            [nswin setIgnoresMouseEvents:(locked ? YES : NO)];
+        }
+    }
+#elif defined(__WXMSW__)
+    HWND hwnd = (HWND)GetHWND();
+    if (hwnd) {
+        LONG_PTR exStyle = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        exStyle |= WS_EX_LAYERED;
+        if (locked) {
+            exStyle |= WS_EX_TRANSPARENT;
+        } else {
+            exStyle &= ~WS_EX_TRANSPARENT;
+        }
+        ::SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
+    }
+#else
+    (void)locked;
+#endif
+}
+
+void SubtitleOverlayFrame::ApplyPlatformOpacity(int opacityPercent) {
+    m_opacityPercent = std::clamp(opacityPercent, 40, 100);
+#ifdef __WXMSW__
+    SetTransparent(static_cast<wxByte>(m_opacityPercent * 255 / 100));
+#endif
+}
+
+void SubtitleOverlayFrame::PositionAtBottomCenter() {
+    wxDisplay display(0u);
+    wxRect workArea = display.GetClientArea();
+    wxSize sz = GetSize();
+    int x = workArea.x + (workArea.width - sz.x) / 2;
+    int y = workArea.y + workArea.height - sz.y - 48_dip;
+    if (y < workArea.y + 10_dip) y = workArea.y + 10_dip;
+    SetPosition(wxPoint(x, y));
+}
+
+bool SubtitleOverlayFrame::Show(bool show) {
+    if (show && !m_hasCustomPos) {
+        PositionAtBottomCenter();
+    }
+    bool res = wxFrame::Show(show);
+    if (show) {
+        SetupPlatformWindow();
+        UpdateDynamicHeight();
+        Raise();
+        Refresh(false);
+    } else {
+        m_isHovered = false;
+        m_hoveredAction = ToolbarAction::None;
+        if (m_silenceTimer.IsRunning()) {
+            m_silenceTimer.Stop();
+        }
+    }
+    return res;
+}
+
+void SubtitleOverlayFrame::ToggleVisibility() {
+    Show(!IsShown());
+}
+
+void SubtitleOverlayFrame::ApplyDisplayConfig(bool bilingual, int fontSize, int opacityPercent, bool clickThrough) {
+    m_bilingual = bilingual;
+    m_fontSize = std::clamp(fontSize, 12, 36);
+    ApplyPlatformOpacity(opacityPercent);
+    SetClickThrough(clickThrough);
+    UpdateDynamicHeight();
+    if (IsShown()) {
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::SetClickThrough(bool locked) {
+    m_clickThrough = locked;
+    if (locked) {
+        m_isHovered = false;
+        m_hoveredAction = ToolbarAction::None;
+    }
+    ApplyPlatformClickThrough(locked);
+    if (IsShown()) {
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::HandleSegment(const SubtitleSegment& seg) {
+    // 严格忽略早于当前句 ID 的延迟到达结果，防止前一句译文回闪覆盖正在说的新句
+    if (seg.id < m_activeSegmentId) {
+        return;
+    }
+
+    if (seg.id > m_activeSegmentId) {
+        m_activeSegmentId = seg.id;
+        m_sourceText = wxString::FromUTF8(seg.sourceText);
+        m_translatedText = wxString::FromUTF8(seg.translatedText);
+    } else {
+        if (!seg.sourceText.empty()) {
+            m_sourceText = wxString::FromUTF8(seg.sourceText);
+        }
+        if (!seg.translatedText.empty()) {
+            m_translatedText = wxString::FromUTF8(seg.translatedText);
+        }
+    }
+    m_isDraft = !seg.isFinal;
+
+    if (IsShown()) {
+        m_silenceTimer.StartOnce(6000);
+        UpdateDynamicHeight();
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::ResolveDisplayLines(wxString& outTopText,
+                                               wxString& outBottomText,
+                                               bool& outHasSpeech) const {
+    outTopText.clear();
+    outBottomText.clear();
+    bool hasSrc = !m_sourceText.IsEmpty();
+    bool hasTgt = !m_translatedText.IsEmpty();
+    outHasSpeech = hasSrc || hasTgt;
+
+    if (outHasSpeech) {
+        if (m_bilingual) {
+            if (hasSrc) {
+                outTopText = m_sourceText;
+            }
+            if (hasTgt && m_translatedText != m_sourceText) {
+                outBottomText = m_translatedText;
+            } else if (!hasSrc && hasTgt) {
+                outBottomText = m_translatedText;
+            }
+        } else {
+            // 单语模式：停止翻译，直接展示原语句
+            outBottomText = hasSrc ? m_sourceText : m_translatedText;
+        }
+    } else {
+        outBottomText = m_isRunning ? TR("subtitle.overlay.waiting") : TR("subtitle.overlay.paused");
+    }
+}
+
+std::vector<wxString> SubtitleOverlayFrame::WrapTextToLines(wxGraphicsContext& gc,
+                                                            const wxString& text,
+                                                            double maxWidth,
+                                                            size_t maxLines) {
+    std::vector<wxString> lines;
+    if (text.IsEmpty()) return lines;
+    if (maxWidth <= 20.0) {
+        lines.push_back(text);
+        return lines;
+    }
+
+    auto pushWrappedParagraph = [&](const wxString& para) {
+        if (para.IsEmpty()) return;
+        wxString current;
+        size_t i = 0;
+        const size_t n = para.length();
+
+        while (i < n) {
+            wxUniChar ch = para[i];
+            // 识别连续英文/数字单词，优先按词边界换行，避免英文单词被拦腰截断
+            bool isAsciiWord = (ch < 128) && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '\'' || ch == '-');
+            wxString token;
+            if (isAsciiWord) {
+                size_t start = i;
+                while (i < n) {
+                    wxUniChar c = para[i];
+                    if ((c < 128) && (std::isalnum(static_cast<unsigned char>(c)) || c == '\'' || c == '-')) {
+                        ++i;
+                    } else {
+                        break;
+                    }
+                }
+                token = para.Mid(start, i - start);
+            } else {
+                token = para.Mid(i, 1);
+                ++i;
+            }
+
+            // 忽略行首前导空格
+            if (current.IsEmpty() && token == L" ") {
+                continue;
+            }
+
+            wxString candidate = current + token;
+            double w = 0, h = 0;
+            gc.GetTextExtent(candidate, &w, &h);
+            if (w <= maxWidth) {
+                current = candidate;
+            } else if (!current.IsEmpty()) {
+                lines.push_back(current.Trim(true));
+                current.clear();
+                if (token == L" ") continue;
+
+                // 单个超长英文词超过整行宽度时按字符拆分
+                gc.GetTextExtent(token, &w, &h);
+                if (w <= maxWidth) {
+                    current = token;
+                } else {
+                    for (size_t k = 0; k < token.length(); ++k) {
+                        wxString chStr = token.Mid(k, 1);
+                        wxString next = current + chStr;
+                        gc.GetTextExtent(next, &w, &h);
+                        if (w <= maxWidth || current.IsEmpty()) {
+                            current = next;
+                        } else {
+                            lines.push_back(current);
+                            current = chStr;
+                        }
+                    }
+                }
+            } else {
+                // 空行放入超长 token，按字符拆分
+                for (size_t k = 0; k < token.length(); ++k) {
+                    wxString chStr = token.Mid(k, 1);
+                    wxString next = current + chStr;
+                    gc.GetTextExtent(next, &w, &h);
+                    if (w <= maxWidth || current.IsEmpty()) {
+                        current = next;
+                    } else {
+                        lines.push_back(current);
+                        current = chStr;
+                    }
+                }
+            }
+        }
+        if (!current.Trim(true).IsEmpty()) {
+            lines.push_back(current.Trim(true));
+        }
+    };
+
+    // 支持文本中可能包含的显式换行符
+    size_t start = 0;
+    while (start <= text.length()) {
+        int nl = text.find(L'\n', start);
+        if (nl == wxNOT_FOUND) {
+            pushWrappedParagraph(text.Mid(start));
+            break;
+        }
+        pushWrappedParagraph(text.Mid(start, nl - start));
+        start = static_cast<size_t>(nl) + 1;
+    }
+
+    // 超出最大显示行数时保留最新的尾部若干行，并在首行加省略号提示
+    if (maxLines > 0 && lines.size() > maxLines) {
+        std::vector<wxString> tail(lines.end() - static_cast<std::ptrdiff_t>(maxLines), lines.end());
+        if (!tail.empty()) {
+            tail[0] = L"…" + tail[0];
+        }
+        return tail;
+    }
+    return lines;
+}
+
+void SubtitleOverlayFrame::UpdateDynamicHeight() {
+    wxSize sz = GetClientSize();
+    if (sz.x <= 0) return;
+
+    wxString topText, bottomText;
+    bool hasSpeech = false;
+    ResolveDisplayLines(topText, bottomText, hasSpeech);
+
+    wxClientDC dc(this);
+    std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+    if (!gc) return;
+
+    double padX = 24.0_dip;
+    double maxTextW = std::max(100.0, sz.x - padX * 2.0);
+    double lineSpacing = 4.0_dip;
+    double blockGap = 8.0_dip;
+
+    wxFont subtitleFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                        wxFONTSTYLE_NORMAL,
+                        wxFONTWEIGHT_NORMAL,
+                        false, ThemeFont::GetDefaultFamily());
+    wxFont mainFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                    wxFONTSTYLE_NORMAL,
+                    hasSpeech ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL,
+                    false, ThemeFont::GetDefaultFamily());
+
+    double totalTextH = 0.0;
+    size_t maxTopLines = 2;
+    size_t maxBotLines = topText.IsEmpty() ? 3 : 2;
+
+    if (!topText.IsEmpty()) {
+        gc->SetFont(subtitleFont, *wxWHITE);
+        auto topLines = WrapTextToLines(*gc, topText, maxTextW, maxTopLines);
+        double w = 0, lh = 0;
+        gc->GetTextExtent(L"Ag中", &w, &lh);
+        if (!topLines.empty()) {
+            totalTextH += topLines.size() * lh + (topLines.size() - 1) * lineSpacing;
+            if (!bottomText.IsEmpty()) {
+                totalTextH += blockGap;
+            }
+        }
+    }
+
+    if (!bottomText.IsEmpty()) {
+        gc->SetFont(mainFont, *wxWHITE);
+        auto botLines = WrapTextToLines(*gc, bottomText, maxTextW, maxBotLines);
+        double w = 0, lh = 0;
+        gc->GetTextExtent(L"Ag中", &w, &lh);
+        if (!botLines.empty()) {
+            totalTextH += botLines.size() * lh + (botLines.size() - 1) * lineSpacing;
+        }
+    }
+
+    // 上下对称留白（悬停工具栏采用 Z 轴浮层叠绘，不挤占文本区高度）
+    int desiredH = static_cast<int>(std::ceil(totalTextH + 36.0_dip));
+    int clampedH = std::clamp(desiredH, 84_dip, 320_dip);
+
+    if (std::abs(sz.y - clampedH) > 4) {
+        // 以底边为锚点向上平滑增高/收缩，避免字幕条冲出屏幕底部
+        wxRect oldRect = GetRect();
+        int newY = oldRect.y + oldRect.height - clampedH;
+        int dispIdx = wxDisplay::GetFromWindow(this);
+        wxDisplay display(dispIdx != wxNOT_FOUND ? static_cast<unsigned>(dispIdx) : 0u);
+        wxRect workArea = display.GetClientArea();
+        if (newY < workArea.y + 10_dip) {
+            newY = workArea.y + 10_dip;
+        }
+        SetSize(oldRect.x, newY, oldRect.width, clampedH);
+        UpdateToolbarLayout();
+    }
+}
+
+void SubtitleOverlayFrame::UpdateToolbarLayout() {
+    m_toolbarButtons.clear();
+    wxSize sz = GetClientSize();
+    int btnSize = 24_dip;
+    int gap = 6_dip;
+    int rightMargin = 12_dip;
+    int topMargin = 8_dip;
+
+    const ToolbarAction actions[] = {
+        ToolbarAction::ToggleRun,
+        ToolbarAction::ToggleBilingual,
+        ToolbarAction::FontDecrease,
+        ToolbarAction::FontIncrease,
+        ToolbarAction::LockClickThrough,
+        ToolbarAction::HideOverlay
+    };
+    const int count = static_cast<int>(sizeof(actions) / sizeof(actions[0]));
+    int startX = sz.x - rightMargin - count * btnSize - (count - 1) * gap;
+
+    for (int i = 0; i < count; ++i) {
+        m_toolbarButtons.push_back({
+            actions[i],
+            wxRect(startX + i * (btnSize + gap), topMargin, btnSize, btnSize)
+        });
+    }
+}
+
+SubtitleOverlayFrame::ToolbarAction SubtitleOverlayFrame::HitTestToolbar(const wxPoint& pt) const {
+    if (!m_isHovered || m_clickThrough) return ToolbarAction::None;
+    for (const auto& b : m_toolbarButtons) {
+        if (b.rect.Contains(pt)) return b.action;
+    }
+    return ToolbarAction::None;
+}
+
+void SubtitleOverlayFrame::OnPaint(wxPaintEvent& WXUNUSED(event)) {
+    wxAutoBufferedPaintDC dc(this);
+    wxSize sz = GetClientSize();
+    if (sz.x <= 0 || sz.y <= 0) return;
+
+#ifdef __APPLE__
+    dc.SetBackground(wxBrush(wxColour(0, 0, 0, 0)));
+    dc.Clear();
+#else
+    dc.SetBackground(wxBrush(wxColour(15, 23, 42)));
+    dc.Clear();
+#endif
+
+    std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+    if (!gc) return;
+
+    int bgAlpha = std::clamp(m_opacityPercent * 255 / 100, 100, 245);
+    wxColour bgCol(15, 23, 42, static_cast<unsigned char>(bgAlpha));
+    wxColour borderCol = m_isHovered
+        ? wxColour(96, 165, 250, 150)
+        : wxColour(255, 255, 255, 45);
+
+    double radius = 14.0_dip;
+    gc->SetBrush(gc->CreateBrush(wxBrush(bgCol)));
+    gc->SetPen(gc->CreatePen(wxPen(borderCol, 1)));
+    gc->DrawRoundedRectangle(1.0, 1.0, sz.x - 2.0, sz.y - 2.0, radius);
+
+    // 1. 文本沉浸渲染区（固定对称留白，悬停时不抖动、不被工具栏挤占高度）
+    double padX = 24.0_dip;
+    double maxTextW = std::max(100.0, sz.x - padX * 2.0);
+    double contentTop = 14.0_dip;
+    double contentH = std::max(20.0, sz.y - 28.0_dip);
+
+    wxString topText;
+    wxString bottomText;
+    bool hasSpeech = false;
+    ResolveDisplayLines(topText, bottomText, hasSpeech);
+
+    wxFont subFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                   wxFONTSTYLE_NORMAL,
+                   wxFONTWEIGHT_NORMAL,
+                   false, ThemeFont::GetDefaultFamily());
+    wxFont mainFont(m_fontSize, wxFONTFAMILY_DEFAULT,
+                    wxFONTSTYLE_NORMAL,
+                    hasSpeech ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL,
+                    false, ThemeFont::GetDefaultFamily());
+
+    wxColour mainColor = hasSpeech
+        ? (m_isDraft ? wxColour(226, 232, 240) : *wxWHITE)
+        : wxColour(148, 163, 184);
+    wxColour subColor = m_isDraft ? wxColour(186, 210, 245) : wxColour(191, 219, 254);
+
+    double lineSpacing = 4.0_dip;
+    double blockGap = 8.0_dip;
+
+    std::vector<wxString> topLines;
+    double topLineH = 0.0;
+    if (!topText.IsEmpty()) {
+        gc->SetFont(subFont, subColor);
+        topLines = WrapTextToLines(*gc, topText, maxTextW, 2);
+        double tmpW = 0.0;
+        gc->GetTextExtent(L"Ag中", &tmpW, &topLineH);
+    }
+
+    std::vector<wxString> botLines;
+    double botLineH = 0.0;
+    if (!bottomText.IsEmpty()) {
+        gc->SetFont(mainFont, mainColor);
+        size_t maxBotLines = topLines.empty() ? 3 : 2;
+        botLines = WrapTextToLines(*gc, bottomText, maxTextW, maxBotLines);
+        double tmpW = 0.0;
+        gc->GetTextExtent(L"Ag中", &tmpW, &botLineH);
+    }
+
+    double topBlockH = topLines.empty()
+        ? 0.0
+        : (topLines.size() * topLineH + (topLines.size() - 1) * lineSpacing);
+    double botBlockH = botLines.empty()
+        ? 0.0
+        : (botLines.size() * botLineH + (botLines.size() - 1) * lineSpacing);
+
+    double totalH = topBlockH + botBlockH + ((!topLines.empty() && !botLines.empty()) ? blockGap : 0.0);
+    double curY = contentTop + std::max(0.0, (contentH - totalH) / 2.0);
+
+    if (!topLines.empty()) {
+        gc->SetFont(subFont, subColor);
+        for (size_t i = 0; i < topLines.size(); ++i) {
+            double lw = 0.0, lh = 0.0;
+            gc->GetTextExtent(topLines[i], &lw, &lh);
+            gc->DrawText(topLines[i], (sz.x - lw) / 2.0, curY);
+            curY += topLineH + (i + 1 < topLines.size() ? lineSpacing : 0.0);
+        }
+        if (!botLines.empty()) {
+            curY += blockGap;
+        }
+    }
+
+    if (!botLines.empty()) {
+        gc->SetFont(mainFont, mainColor);
+        for (size_t i = 0; i < botLines.size(); ++i) {
+            double lw = 0.0, lh = 0.0;
+            gc->GetTextExtent(botLines[i], &lw, &lh);
+            gc->DrawText(botLines[i], (sz.x - lw) / 2.0, curY);
+            curY += botLineH + (i + 1 < botLines.size() ? lineSpacing : 0.0);
+        }
+    }
+
+    // 2. Z 轴浮层悬停迷你工具栏（叠绘在文本层之上，带深色半透明胶囊托底保证清晰可辨）
+    if (m_isHovered && !m_clickThrough && !m_toolbarButtons.empty()) {
+        int barPadX = 5_dip;
+        int barPadY = 4_dip;
+        int minX = m_toolbarButtons.front().rect.x - barPadX;
+        int maxX = m_toolbarButtons.back().rect.GetRight() + 1 + barPadX;
+        int minY = m_toolbarButtons.front().rect.y - barPadY;
+        int maxY = m_toolbarButtons.front().rect.GetBottom() + 1 + barPadY;
+
+        gc->SetBrush(gc->CreateBrush(wxBrush(wxColour(15, 23, 42, 232))));
+        gc->SetPen(gc->CreatePen(wxPen(wxColour(255, 255, 255, 55), 1)));
+        gc->DrawRoundedRectangle(minX, minY, maxX - minX, maxY - minY, 9.0_dip);
+
+        for (const auto& btn : m_toolbarButtons) {
+            bool hot = (btn.action == m_hoveredAction);
+            wxColour pillBg = hot ? wxColour(59, 130, 246, 220) : wxColour(255, 255, 255, 24);
+            gc->SetBrush(gc->CreateBrush(wxBrush(pillBg)));
+            gc->SetPen(*wxTRANSPARENT_PEN);
+            gc->DrawRoundedRectangle(btn.rect.x, btn.rect.y, btn.rect.width, btn.rect.height, 6.0_dip);
+
+            wxColour fg = *wxWHITE;
+            if (btn.action == ToolbarAction::FontDecrease || btn.action == ToolbarAction::FontIncrease ||
+                btn.action == ToolbarAction::ToggleBilingual) {
+                wxString label = (btn.action == ToolbarAction::FontDecrease) ? L"A-"
+                               : (btn.action == ToolbarAction::FontIncrease) ? L"A+"
+                               : (m_bilingual ? L"双" : L"单");
+                wxFont f = ThemeFont::GetFont(FontRole::Caption, true);
+                gc->SetFont(f, fg);
+                double tw = 0, th = 0;
+                gc->GetTextExtent(label, &tw, &th);
+                gc->DrawText(label,
+                             btn.rect.x + (btn.rect.width - tw) / 2.0,
+                             btn.rect.y + (btn.rect.height - th) / 2.0);
+            } else {
+                const char* svg = SVG::CLOSE;
+                if (btn.action == ToolbarAction::ToggleRun) {
+                    svg = m_isRunning ? SVG::STOP : SVG::PLAY;
+                    fg = m_isRunning ? wxColour(248, 113, 113) : wxColour(74, 222, 128);
+                } else if (btn.action == ToolbarAction::LockClickThrough) {
+                    svg = SVG::LOCK;
+                }
+                wxSize iconSz = dip(13, 13);
+                wxBitmap bmp = IconManager::GetIconBitmap(this, svg, iconSz, fg);
+                if (bmp.IsOk()) {
+                    gc->DrawBitmap(bmp,
+                                   btn.rect.x + (btn.rect.width - iconSz.x) / 2.0,
+                                   btn.rect.y + (btn.rect.height - iconSz.y) / 2.0,
+                                   iconSz.x, iconSz.y);
+                }
+            }
+        }
+    }
+}
+
+void SubtitleOverlayFrame::OnLeftDown(wxMouseEvent& event) {
+    if (m_clickThrough) return;
+    ToolbarAction act = HitTestToolbar(event.GetPosition());
+    if (act != ToolbarAction::None) {
+        switch (act) {
+        case ToolbarAction::ToggleRun:
+            if (m_onToggleListening) m_onToggleListening();
+            break;
+        case ToolbarAction::ToggleBilingual:
+            m_bilingual = !m_bilingual;
+            UpdateDynamicHeight();
+            if (m_onConfigChanged) m_onConfigChanged(m_bilingual, m_fontSize, m_clickThrough);
+            Refresh(false);
+            break;
+        case ToolbarAction::FontDecrease:
+            m_fontSize = std::max(12, m_fontSize - 2);
+            ApplyDisplayConfig(m_bilingual, m_fontSize, m_opacityPercent, m_clickThrough);
+            if (m_onConfigChanged) m_onConfigChanged(m_bilingual, m_fontSize, m_clickThrough);
+            break;
+        case ToolbarAction::FontIncrease:
+            m_fontSize = std::min(36, m_fontSize + 2);
+            ApplyDisplayConfig(m_bilingual, m_fontSize, m_opacityPercent, m_clickThrough);
+            if (m_onConfigChanged) m_onConfigChanged(m_bilingual, m_fontSize, m_clickThrough);
+            break;
+        case ToolbarAction::LockClickThrough:
+            SetClickThrough(true);
+            if (m_onConfigChanged) m_onConfigChanged(m_bilingual, m_fontSize, true);
+            break;
+        case ToolbarAction::HideOverlay:
+            Show(false);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
+    m_isDragging = true;
+    m_dragOffset = wxGetMousePosition() - GetPosition();
+    if (!HasCapture()) {
+        CaptureMouse();
+    }
+}
+
+void SubtitleOverlayFrame::OnLeftUp(wxMouseEvent& WXUNUSED(event)) {
+    if (m_isDragging) {
+        m_isDragging = false;
+        if (HasCapture()) {
+            ReleaseMouse();
+        }
+    }
+}
+
+void SubtitleOverlayFrame::OnMouseMove(wxMouseEvent& event) {
+    if (m_isDragging && event.Dragging() && event.LeftIsDown()) {
+        wxPoint targetPos = wxGetMousePosition() - m_dragOffset;
+        SetPosition(targetPos);
+        m_hasCustomPos = true;
+        return;
+    }
+
+    ToolbarAction hit = HitTestToolbar(event.GetPosition());
+    if (hit != m_hoveredAction) {
+        m_hoveredAction = hit;
+        SetCursor(hit != ToolbarAction::None ? wxCursor(wxCURSOR_HAND) : wxCursor(wxCURSOR_SIZING));
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::OnMouseEnter(wxMouseEvent& WXUNUSED(event)) {
+    if (m_clickThrough) return;
+    if (!m_isHovered) {
+        m_isHovered = true;
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::OnMouseLeave(wxMouseEvent& WXUNUSED(event)) {
+    if (m_isDragging) return;
+    if (m_isHovered || m_hoveredAction != ToolbarAction::None) {
+        m_isHovered = false;
+        m_hoveredAction = ToolbarAction::None;
+        SetCursor(wxCursor(wxCURSOR_DEFAULT));
+        Refresh(false);
+    }
+}
+
+void SubtitleOverlayFrame::OnMouseCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
+    m_isDragging = false;
+}
+
+void SubtitleOverlayFrame::OnSize(wxSizeEvent& event) {
+    UpdateToolbarLayout();
+    Refresh(false);
+    event.Skip();
+}
+
+} // namespace LinguaAlpaca::UI

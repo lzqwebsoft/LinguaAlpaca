@@ -17,6 +17,7 @@
 #include "ui/widgets/SplashScreen.hpp"
 #include "ui/widgets/FloatingIconFrame.hpp"
 #include "ui/widgets/TranslationBubbleFrame.hpp"
+#include "ui/widgets/SubtitleOverlayFrame.hpp"
 #include "ui/theme/IconManager.hpp"
 #include "ui/theme/PlatformThemeHelper.hpp"
 #include "ui/MainFrame.hpp"
@@ -31,6 +32,7 @@ private:
     wxWeakRef<UI::SplashScreen> m_splashScreen;
     wxWeakRef<UI::FloatingIconFrame> m_floatingIcon;
     wxWeakRef<UI::TranslationBubbleFrame> m_translationBubble;
+    wxWeakRef<UI::SubtitleOverlayFrame> m_subtitleOverlay;
     wxWeakRef<UI::MainFrame> m_mainFrame;
 
 public:
@@ -109,9 +111,10 @@ public:
 
             auto configManager = m_modelManager ? m_modelManager->GetConfigManager() : nullptr;
 
-            // 4. 初始化全局划词翻译悬浮组件与全局常驻划词服务
+            // 4. 初始化全局划词翻译与实时字幕悬浮组件
             m_floatingIcon = new UI::FloatingIconFrame(nullptr);
             m_translationBubble = new UI::TranslationBubbleFrame(m_modelManager, nullptr);
+            m_subtitleOverlay = new UI::SubtitleOverlayFrame(m_modelManager, nullptr);
 
             m_floatingIcon->SetClickCallback([this](const wxPoint& pos, const SelectionContext& ctx) {
                 if (m_selectionService) {
@@ -133,6 +136,7 @@ public:
 
             // 5. 创建并居中显示主界面
             m_mainFrame = new UI::MainFrame(m_modelManager);
+            m_mainFrame->SetSubtitleOverlay(m_subtitleOverlay);
             SetTopWindow(m_mainFrame);
             m_mainFrame->Centre();
             m_mainFrame->Show(true);

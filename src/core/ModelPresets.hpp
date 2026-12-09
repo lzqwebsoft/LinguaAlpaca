@@ -64,4 +64,62 @@ struct DocLayout {
     }
 };
 
+struct Asr {
+    static constexpr const char* kShortName        = "SenseVoiceSmall";
+    static constexpr const char* kDisplayName      = "SenseVoiceSmall-ONNX";
+    static constexpr const char* kLinkLabel        = "SenseVoiceSmall-ONNX (HuggingFace)";
+    static constexpr const char* kDownloadUrl      = "https://huggingface.co/haixuantao/SenseVoiceSmall-onnx/tree/main";
+    static constexpr const char* kDefaultModelName = "model_quant.onnx";
+    static constexpr const char* kDefaultModelPath = "models/SenseVoiceSmall-onnx";
+
+    static const std::vector<std::string>& CandidateFileNames() {
+        static const std::vector<std::string> kNames = {
+            "model_quant.onnx",
+            "model.int8.onnx",
+            "model.onnx"
+        };
+        return kNames;
+    }
+
+    static const std::vector<std::string>& DefaultCandidatePaths() {
+        static const std::vector<std::string> kPaths = {
+            "models/SenseVoiceSmall-onnx",
+            "models/SenseVoiceSmall-onnx/model_quant.onnx",
+            "models/SenseVoiceSmall-onnx/model.onnx",
+            "models/sensevoice"
+        };
+        return kPaths;
+    }
+};
+
+struct Vad {
+    static constexpr const char* kShortName        = "Silero VAD";
+    static constexpr const char* kDisplayName      = "Silero VAD ONNX";
+    static constexpr const char* kLinkLabel        = "Silero VAD ONNX (HuggingFace)";
+    static constexpr const char* kDownloadUrl      = "https://huggingface.co/onnx-community/silero-vad/tree/main/onnx";
+    static constexpr const char* kDefaultModelName = "model.onnx";
+    static constexpr const char* kDefaultModelPath = "models/silero-vad";
+
+    static const std::vector<std::string>& CandidateFileNames() {
+        static const std::vector<std::string> kNames = {
+            "model.onnx",
+            "model_quantized.onnx",
+            "model_fp16.onnx",
+            "silero_vad.onnx",
+            "silero_vad_v5.onnx"
+        };
+        return kNames;
+    }
+
+    static const std::vector<std::string>& DefaultCandidatePaths() {
+        static const std::vector<std::string> kPaths = {
+            "models/silero-vad",
+            "models/silero-vad/onnx",
+            "models/silero-vad/model.onnx",
+            "models/silero_vad.onnx"
+        };
+        return kPaths;
+    }
+};
+
 } // namespace LinguaAlpaca::ModelPresets

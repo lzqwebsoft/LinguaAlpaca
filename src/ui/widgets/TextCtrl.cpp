@@ -14,6 +14,7 @@
 #include <richedit.h>
 #elif defined(__APPLE__)
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 
 namespace {
 NSScrollView* GetMacScrollView(wxTextCtrl* textCtrl) {
@@ -42,6 +43,7 @@ TextCtrl::TextCtrl(wxWindow* parent, wxWindowID id, const wxString& value, const
 }
 
 TextCtrl::~TextCtrl() {
+    ClearHighlightBlock();
     CleanupNativeScrollHandling();
 }
 
@@ -63,7 +65,12 @@ void TextCtrl::InitUI(const wxString& value, long style) {
 
     SetupNativeScrollHandling();
 
-    m_scrollBar = new ScrollBar(this);
+    m_scrollBar = new ScrollBar(this, [this](int targetLine) {
+        if (m_onUserScroll) {
+            m_onUserScroll();
+        }
+        ScrollToLine(targetLine);
+    });
 
     wxBoxSizer* sizer = new wxBoxSizer(wxHORIZONTAL);
     sizer->Add(m_textCtrl, 1, wxEXPAND | wxLEFT | wxTOP | wxBOTTOM, 6_dip);
@@ -141,7 +148,10 @@ void TextCtrl::InitUI(const wxString& value, long style) {
     m_textCtrl->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
         event.Skip();
         if (wxTheApp) {
-            wxTheApp->CallAfter([this]() { UpdateScrollInfo(); });
+            wxTheApp->CallAfter([this]() {
+                UpdateScrollInfo();
+                UpdateHighlightBlockGeometry();
+            });
         }
     });
 }
@@ -365,6 +375,9 @@ void TextCtrl::OnMouseWheel(wxMouseEvent& event) {
         steps = (rotation > 0 ? 1 : -1);
 
     int linesToScroll = -steps * linesPerAction;
+    if (m_onUserScroll) {
+        m_onUserScroll();
+    }
     ScrollToLine(GetFirstVisibleLine() + linesToScroll);
 }
 
@@ -399,6 +412,9 @@ void TextCtrl::OnMouseMove(wxMouseEvent& event) {
         }
         int deltaY = event.GetPosition().y - m_middleDragStartY;
         int deltaLines = deltaY / GetSafeLineHeight();
+        if (m_onUserScroll) {
+            m_onUserScroll();
+        }
         ScrollToLine(m_middleDragStartFirstLine + deltaLines);
     } else {
         event.Skip();
@@ -416,6 +432,9 @@ void TextCtrl::SetValue(const wxString& value, bool preserveScroll) {
         wxTextAttr defaultAttr(m_textCtrl->GetForegroundColour(), wxNullColour, m_textCtrl->GetFont());
         m_textCtrl->SetDefaultStyle(defaultAttr);
         m_textCtrl->SetValue(value);
+        if (m_textCtrl->GetLastPosition() > 0) {
+            m_textCtrl->SetStyle(0, m_textCtrl->GetLastPosition(), defaultAttr);
+        }
         m_suppressTextEvent = false;
         SanitizeNativeTextAttributes(true);
         if (preserveScroll && savedFirstLine > 0) {
@@ -497,6 +516,196 @@ bool TextCtrl::SetDefaultStyle(const wxTextAttr& style) {
         return m_textCtrl->SetDefaultStyle(style);
     }
     return false;
+}
+
+bool TextCtrl::SetRangeStyle(long from, long to, const wxTextAttr& style) {
+    if (!m_textCtrl || to <= from) return false;
+    long lastPos = m_textCtrl->GetLastPosition();
+    if (from < 0) from = 0;
+    if (to > lastPos) to = lastPos;
+    if (to <= from) return false;
+
+    m_suppressTextEvent = true;
+    bool ok = m_textCtrl->SetStyle(from, to, style);
+    m_suppressTextEvent = false;
+
+#ifdef __APPLE__
+    if (!style.HasBackgroundColour()) {
+        NSScrollView* sv = GetMacScrollView(m_textCtrl);
+        NSTextView* tv = sv ? (NSTextView*)[sv documentView] : nil;
+        if (tv && [tv isKindOfClass:[NSTextView class]] && tv.textStorage) {
+            NSUInteger len = tv.textStorage.length;
+            NSUInteger loc = static_cast<NSUInteger>(from);
+            NSUInteger rangeLen = static_cast<NSUInteger>(to - from);
+            if (loc < len) {
+                if (loc + rangeLen > len) rangeLen = len - loc;
+                [tv.textStorage removeAttribute:NSBackgroundColorAttributeName range:NSMakeRange(loc, rangeLen)];
+            }
+        }
+    }
+#endif
+    return ok;
+}
+
+void TextCtrl::SetTextPadding(int padX, int padY) {
+    if (!m_textCtrl) return;
+#ifdef __APPLE__
+    NSScrollView* sv = GetMacScrollView(m_textCtrl);
+    NSTextView* tv = sv ? (NSTextView*)[sv documentView] : nil;
+    if (tv && [tv isKindOfClass:[NSTextView class]]) {
+        [tv setWantsLayer:YES];
+        if (tv.textContainer) {
+            [tv.textContainer setLineFragmentPadding:0.0];
+        }
+        [tv setTextContainerInset:NSMakeSize(padX, padY)];
+        [tv setNeedsDisplay:YES];
+    }
+#elif defined(_WIN32)
+    HWND hwnd = (HWND)m_textCtrl->GetHWND();
+    if (hwnd) {
+        int px = FromDIP(padX);
+        ::SendMessage(hwnd, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(px, px));
+    }
+    (void)padY;
+#else
+    (void)padX;
+    (void)padY;
+#endif
+}
+
+void TextCtrl::SetHighlightBlock(long from, long to,
+                                 const wxColour& bgColour,
+                                 const wxColour& borderColour,
+                                 double cornerRadiusDip,
+                                 int padXDip,
+                                 int padYDip) {
+    m_hlFrom = from;
+    m_hlTo = to;
+    m_hlBg = bgColour;
+    m_hlBorder = borderColour;
+    m_hlRadius = cornerRadiusDip;
+    m_hlPadX = padXDip;
+    m_hlPadY = padYDip;
+    UpdateHighlightBlockGeometry();
+}
+
+void TextCtrl::ClearHighlightBlock() {
+    m_hlFrom = -1;
+    m_hlTo = -1;
+#ifdef __APPLE__
+    if (m_macHighlightLayer) {
+        CALayer* layer = (CALayer*)m_macHighlightLayer;
+        [layer removeFromSuperlayer];
+        [layer release];
+        m_macHighlightLayer = nullptr;
+    }
+#endif
+}
+
+void TextCtrl::UpdateHighlightBlockGeometry() {
+#ifdef __APPLE__
+    if (!m_textCtrl || m_hlFrom < 0 || m_hlTo <= m_hlFrom) {
+        if (m_macHighlightLayer) {
+            CALayer* layer = (CALayer*)m_macHighlightLayer;
+            layer.hidden = YES;
+        }
+        return;
+    }
+
+    NSScrollView* sv = GetMacScrollView(m_textCtrl);
+    NSTextView* tv = sv ? (NSTextView*)[sv documentView] : nil;
+    if (!tv || ![tv isKindOfClass:[NSTextView class]] || !tv.textStorage || !tv.layoutManager || !tv.textContainer) {
+        return;
+    }
+
+    NSUInteger totalLen = tv.textStorage.length;
+    NSUInteger loc = static_cast<NSUInteger>(m_hlFrom);
+    if (loc >= totalLen) {
+        if (m_macHighlightLayer) ((CALayer*)m_macHighlightLayer).hidden = YES;
+        return;
+    }
+    NSUInteger len = static_cast<NSUInteger>(m_hlTo - m_hlFrom);
+    if (loc + len > totalLen) len = totalLen - loc;
+    // 去掉尾部换行符以免高亮框多撑出一整行空白
+    while (len > 1) {
+        unichar ch = [tv.textStorage.string characterAtIndex:(loc + len - 1)];
+        if (ch == '\n' || ch == '\r') {
+            --len;
+        } else {
+            break;
+        }
+    }
+    if (len == 0) return;
+
+    @autoreleasepool {
+        if (!tv.wantsLayer) {
+            [tv setWantsLayer:YES];
+        }
+        if (!tv.layer) {
+            [tv layoutSubtreeIfNeeded];
+        }
+        if (!tv.layer) {
+            // AppKit 尚未在首次绘制前实例化 backing layer，延迟到下一帧事件循环补挂载
+            if (wxTheApp) {
+                wxTheApp->CallAfter([this]() { UpdateHighlightBlockGeometry(); });
+            }
+            return;
+        }
+        [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+
+        NSRange glyphRange = [tv.layoutManager glyphRangeForCharacterRange:NSMakeRange(loc, len)
+                                                      actualCharacterRange:NULL];
+        if (glyphRange.length == 0) return;
+
+        NSRect bounding = [tv.layoutManager boundingRectForGlyphRange:glyphRange inTextContainer:tv.textContainer];
+        NSPoint origin = [tv textContainerOrigin];
+        NSRect tvBounds = [tv bounds];
+
+        CGFloat padX = static_cast<CGFloat>(m_hlPadX);
+        CGFloat padY = static_cast<CGFloat>(m_hlPadY);
+        CGFloat x = std::max<CGFloat>(0.5, origin.x - padX);
+        CGFloat w = std::max<CGFloat>(40.0, tvBounds.size.width - x * 2.0);
+        CGFloat y = std::max<CGFloat>(1.0, origin.y + bounding.origin.y - padY);
+        CGFloat h = bounding.size.height + padY * 2.0;
+
+        CALayer* layer = (CALayer*)m_macHighlightLayer;
+        if (!layer) {
+            layer = [[CALayer alloc] init];
+            // 必须置于 AppKit 文本瓦片层 (z=0) 之上，使用半透明填充避免被 NSTextView 分块瓦片截断
+            layer.zPosition = 10.0;
+            layer.actions = @{
+                @"position": [NSNull null],
+                @"bounds": [NSNull null],
+                @"frame": [NSNull null],
+                @"hidden": [NSNull null],
+                @"backgroundColor": [NSNull null],
+                @"borderColor": [NSNull null]
+            };
+            m_macHighlightLayer = layer;
+        }
+        if (layer.superlayer != tv.layer) {
+            [layer removeFromSuperlayer];
+            [tv.layer addSublayer:layer];
+        }
+
+        NSColor* bgNs = [NSColor colorWithSRGBRed:m_hlBg.Red() / 255.0
+                                            green:m_hlBg.Green() / 255.0
+                                             blue:m_hlBg.Blue() / 255.0
+                                            alpha:m_hlBg.Alpha() / 255.0];
+        NSColor* borderNs = [NSColor colorWithSRGBRed:m_hlBorder.Red() / 255.0
+                                                green:m_hlBorder.Green() / 255.0
+                                                 blue:m_hlBorder.Blue() / 255.0
+                                                alpha:m_hlBorder.Alpha() / 255.0];
+
+        layer.frame = CGRectMake(x, y, w, h);
+        layer.cornerRadius = static_cast<CGFloat>(m_hlRadius);
+        layer.backgroundColor = [bgNs CGColor];
+        layer.borderColor = [borderNs CGColor];
+        layer.borderWidth = 1.0;
+        layer.hidden = NO;
+        [tv setNeedsDisplay:YES];
+    }
+#endif
 }
 
 void TextCtrl::ShowPosition(long pos) {

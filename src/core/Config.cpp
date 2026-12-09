@@ -9,8 +9,13 @@
 
 namespace LinguaAlpaca {
 
-    ConfigManager::ConfigManager() {
+    ConfigManager::ConfigManager(std::string customConfigPath)
+        : m_customConfigPath(std::move(customConfigPath)) {
         Load();
+    }
+
+    std::string ConfigManager::ResolveConfigFilePath() const {
+        return m_customConfigPath.empty() ? GetConfigFilePath() : m_customConfigPath;
     }
 
     std::string ConfigManager::GetConfigFilePath() {
@@ -117,6 +122,37 @@ namespace LinguaAlpaca {
         Save();
     }
 
+    void ConfigManager::SaveAsrConfig(const std::string& asrModelPath, const std::string& vadModelPath,
+                                      int executionProvider, int threads) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_config.asrModelPath = asrModelPath;
+            m_config.vadModelPath = vadModelPath;
+            m_config.asrExecutionProvider = executionProvider;
+            m_config.asrThreads = threads;
+        }
+        Save();
+    }
+
+    void ConfigManager::SaveSubtitlePrefs(int audioSource, const std::string& srcLang, const std::string& tgtLang,
+                                          bool bilingual, int fontSize, int opacity, bool clickThrough) {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_config.subtitleAudioSource = (audioSource >= 0 && audioSource <= 2) ? audioSource : 0;
+            m_config.subtitleSourceLang = srcLang.empty() ? "auto" : srcLang;
+            m_config.subtitleTargetLang = tgtLang.empty() ? "zh" : tgtLang;
+            m_config.subtitleBilingual = bilingual;
+            if (fontSize < 12) fontSize = 12;
+            if (fontSize > 36) fontSize = 36;
+            m_config.subtitleFontSize = fontSize;
+            if (opacity < 40) opacity = 40;
+            if (opacity > 100) opacity = 100;
+            m_config.subtitleOpacity = opacity;
+            m_config.subtitleClickThrough = clickThrough;
+        }
+        Save();
+    }
+
     void ConfigManager::SaveThemeMode(const std::string& themeMode) {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -197,7 +233,7 @@ namespace LinguaAlpaca {
 
     bool ConfigManager::Load() {
         std::lock_guard<std::mutex> lock(m_mutex);
-        wxString path = wxString::FromUTF8(GetConfigFilePath());
+        wxString path = wxString::FromUTF8(ResolveConfigFilePath());
         wxFileConfig fileConfig("LinguaAlpaca", "", path);
 
         m_config.modelPath = fileConfig.Read("/Model/Path", "").ToUTF8().data();
@@ -247,12 +283,31 @@ namespace LinguaAlpaca {
             m_config.dictDirPath = defaultDictDir;
         }
 
+        // 语音识别 (ASR) 与 VAD 模型配置
+        m_config.asrModelPath = fileConfig.Read("/AsrModel/Path", ModelPresets::Asr::kDefaultModelPath).ToUTF8().data();
+        m_config.vadModelPath = fileConfig.Read("/AsrModel/VadPath", ModelPresets::Vad::kDefaultModelPath).ToUTF8().data();
+        m_config.asrExecutionProvider = fileConfig.ReadLong("/AsrModel/ExecutionProvider", 0);
+        m_config.asrThreads = fileConfig.ReadLong("/AsrModel/Threads", 0);
+
+        // 实时字幕偏好配置
+        m_config.subtitleAudioSource = fileConfig.ReadLong("/Subtitle/AudioSource", 0);
+        m_config.subtitleSourceLang = fileConfig.Read("/Subtitle/SourceLang", "auto").ToUTF8().data();
+        m_config.subtitleTargetLang = fileConfig.Read("/Subtitle/TargetLang", "zh").ToUTF8().data();
+        m_config.subtitleBilingual = fileConfig.ReadBool("/Subtitle/Bilingual", true);
+        m_config.subtitleFontSize = fileConfig.ReadLong("/Subtitle/FontSize", 18);
+        if (m_config.subtitleFontSize < 12) m_config.subtitleFontSize = 12;
+        if (m_config.subtitleFontSize > 36) m_config.subtitleFontSize = 36;
+        m_config.subtitleOpacity = fileConfig.ReadLong("/Subtitle/Opacity", 85);
+        if (m_config.subtitleOpacity < 40) m_config.subtitleOpacity = 40;
+        if (m_config.subtitleOpacity > 100) m_config.subtitleOpacity = 100;
+        m_config.subtitleClickThrough = fileConfig.ReadBool("/Subtitle/ClickThrough", false);
+
         return true;
     }
 
     bool ConfigManager::Save() {
         std::lock_guard<std::mutex> lock(m_mutex);
-        wxString path = wxString::FromUTF8(GetConfigFilePath());
+        wxString path = wxString::FromUTF8(ResolveConfigFilePath());
         wxFileConfig fileConfig("LinguaAlpaca", "", path);
 
         fileConfig.Write("/Model/Path", wxString::FromUTF8(m_config.modelPath));
@@ -292,6 +347,21 @@ namespace LinguaAlpaca {
 
         // 词典配置
         fileConfig.Write("/Dictionary/Path", wxString::FromUTF8(m_config.dictDirPath));
+
+        // 语音识别 (ASR) 与 VAD 模型配置
+        fileConfig.Write("/AsrModel/Path", wxString::FromUTF8(m_config.asrModelPath));
+        fileConfig.Write("/AsrModel/VadPath", wxString::FromUTF8(m_config.vadModelPath));
+        fileConfig.Write("/AsrModel/ExecutionProvider", (long)m_config.asrExecutionProvider);
+        fileConfig.Write("/AsrModel/Threads", (long)m_config.asrThreads);
+
+        // 实时字幕偏好配置
+        fileConfig.Write("/Subtitle/AudioSource", (long)m_config.subtitleAudioSource);
+        fileConfig.Write("/Subtitle/SourceLang", wxString::FromUTF8(m_config.subtitleSourceLang));
+        fileConfig.Write("/Subtitle/TargetLang", wxString::FromUTF8(m_config.subtitleTargetLang));
+        fileConfig.Write("/Subtitle/Bilingual", m_config.subtitleBilingual);
+        fileConfig.Write("/Subtitle/FontSize", (long)m_config.subtitleFontSize);
+        fileConfig.Write("/Subtitle/Opacity", (long)m_config.subtitleOpacity);
+        fileConfig.Write("/Subtitle/ClickThrough", m_config.subtitleClickThrough);
 
         return fileConfig.Flush();
     }

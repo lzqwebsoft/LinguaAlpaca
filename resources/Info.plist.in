@@ -45,6 +45,10 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>LinguaAlpaca 需要自动化与事件监听权限以协同目标应用读取选中文本。</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>LinguaAlpaca 需要屏幕录制与截图权限以进行屏幕区域 OCR 文字识别与翻译。</string>
+	<string>LinguaAlpaca 需要屏幕与系统音频录制权限以支持 OCR 截图识图与系统外放实时字幕识别。</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>LinguaAlpaca 需要系统音频采集权限以监听外放语音并生成离线实时双语字幕。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>LinguaAlpaca 需要麦克风权限以在麦克风字幕模式下进行离线语音识别与实时翻译。</string>
 </dict>
 </plist>

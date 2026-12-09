@@ -205,18 +205,37 @@ namespace LinguaAlpaca::UI {
         m_ocrView->SetTranslateCallback([this](const wxString& text) {
             NavigateToTextView(text, true);
         });
+        m_subtitleView = new SubtitleView(m_contentContainer, m_modelManager);
+        m_subtitleView->SetToggleOverlayCallback([this]() {
+            ToggleSubtitleOverlay();
+        });
+        m_subtitleView->SetEnsureOverlayVisibleCallback([this]() {
+            if (m_subtitleOverlay && !m_subtitleOverlay->IsShown()) {
+                m_subtitleOverlay->Show(true);
+            }
+        });
+        m_subtitleView->SetSyncOverlayConfigCallback([this](bool bilingual, int fontSize, int opacity, bool clickThrough) {
+            if (m_subtitleOverlay) {
+                m_subtitleOverlay->ApplyDisplayConfig(bilingual, fontSize, opacity, clickThrough);
+            }
+        });
+        m_subtitleView->SetOpenSettingsCallback([this]() {
+            NavigateToSettings();
+        });
         m_dictView = new DictView(m_contentContainer, m_modelManager);
         m_logView = new LogView(m_contentContainer, m_modelManager ? m_modelManager->GetConfigManager() : nullptr);
         m_settingsView = new SettingsView(m_contentContainer, m_modelManager);
 
         m_contentSizer->Add(m_textView, 1, wxEXPAND);
         m_contentSizer->Add(m_ocrView, 1, wxEXPAND);
+        m_contentSizer->Add(m_subtitleView, 1, wxEXPAND);
         m_contentSizer->Add(m_dictView, 1, wxEXPAND);
         m_contentSizer->Add(m_logView, 1, wxEXPAND);
         m_contentSizer->Add(m_settingsView, 1, wxEXPAND);
 
         // 默认显示文本翻译 (Tab 0)
         m_ocrView->Hide();
+        m_subtitleView->Hide();
         m_dictView->Hide();
         m_logView->Hide();
         m_settingsView->Hide();
@@ -395,6 +414,7 @@ namespace LinguaAlpaca::UI {
         if (!show) {
             if (m_textView) m_textView->Show(false);
             if (m_ocrView) m_ocrView->Show(false);
+            if (m_subtitleView) m_subtitleView->Show(false);
             if (m_dictView) m_dictView->Show(false);
             if (m_logView) m_logView->Show(false);
             if (m_settingsView) m_settingsView->Show(false);
@@ -403,9 +423,10 @@ namespace LinguaAlpaca::UI {
             switch (currentNav) {
             case 0: if (m_textView) m_textView->Show(true); break;
             case 1: if (m_ocrView) m_ocrView->Show(true); break;
-            case 2: if (m_dictView) m_dictView->Show(true); break;
-            case 3: if (m_logView) m_logView->Show(true); break;
-            case 4: if (m_settingsView) m_settingsView->Show(true); break;
+            case 2: if (m_subtitleView) m_subtitleView->Show(true); break;
+            case 3: if (m_dictView) m_dictView->Show(true); break;
+            case 4: if (m_logView) m_logView->Show(true); break;
+            case 5: if (m_settingsView) m_settingsView->Show(true); break;
             default: if (m_textView) m_textView->Show(true); break;
             }
             UpdateActiveViewTheme();
@@ -413,11 +434,64 @@ namespace LinguaAlpaca::UI {
         return res;
     }
 
+    void MainFrame::SetSubtitleOverlay(SubtitleOverlayFrame* overlay) {
+        m_subtitleOverlay = overlay;
+        if (m_subtitleOverlay) {
+            m_subtitleOverlay->SetToggleListeningCallback([this]() {
+                ToggleLiveSubtitle();
+            });
+            m_subtitleOverlay->SetConfigChangedCallback([this](bool bilingual, int fontSize, bool clickThrough) {
+                if (m_subtitleView) {
+                    m_subtitleView->SyncBilingualState(bilingual);
+                    m_subtitleView->SyncFontSizeState(fontSize);
+                    m_subtitleView->SyncClickThroughState(clickThrough);
+                }
+            });
+        }
+    }
+
+    void MainFrame::ToggleLiveSubtitle() {
+        if (m_subtitleView) {
+            m_subtitleView->ToggleListening();
+        }
+    }
+
+    void MainFrame::ToggleSubtitleOverlay() {
+        if (m_subtitleOverlay) {
+            m_subtitleOverlay->ToggleVisibility();
+        }
+    }
+
+    void MainFrame::UnlockSubtitleOverlay() {
+        if (m_subtitleOverlay) {
+            m_subtitleOverlay->SetClickThrough(false);
+        }
+        if (m_subtitleView) {
+            m_subtitleView->SyncClickThroughState(false);
+        }
+    }
+
+    bool MainFrame::IsSubtitleRunning() const {
+        if (m_modelManager) {
+            auto svc = m_modelManager->GetLiveSubtitleService();
+            return svc && svc->IsRunning();
+        }
+        return false;
+    }
+
+    bool MainFrame::IsSubtitleOverlayShown() const {
+        return m_subtitleOverlay && m_subtitleOverlay->IsShown();
+    }
+
+    bool MainFrame::IsSubtitleOverlayLocked() const {
+        return m_subtitleOverlay && m_subtitleOverlay->IsClickThrough();
+    }
+
     void MainFrame::NavigateToSettings() {
         if (m_sidebar) {
-            m_sidebar->SetActiveItem(4);
+            m_sidebar->SetActiveItem(5);
             wxCommandEvent evt(EVT_SIDEBAR_NAV_CHANGED, m_sidebar->GetId());
-            evt.SetInt(4);
+            evt.SetInt(5);
             m_sidebar->ProcessWindowEvent(evt);
         }
     }
@@ -592,6 +666,8 @@ namespace LinguaAlpaca::UI {
             EnsureViewTheme(m_textView, m_textViewTheme, currentTheme, [this]() { m_textView->UpdateTheme(); });
         } else if (m_ocrView && m_ocrView->IsShown()) {
             EnsureViewTheme(m_ocrView, m_ocrViewTheme, currentTheme, [this]() { m_ocrView->UpdateTheme(); });
+        } else if (m_subtitleView && m_subtitleView->IsShown()) {
+            EnsureViewTheme(m_subtitleView, m_subtitleViewTheme, currentTheme, [this]() { m_subtitleView->UpdateTheme(); });
         } else if (m_dictView && m_dictView->IsShown()) {
             EnsureViewTheme(m_dictView, m_dictViewTheme, currentTheme, [this]() { m_dictView->UpdateTheme(); });
         } else if (m_logView && m_logView->IsShown()) {
@@ -661,6 +737,7 @@ namespace LinguaAlpaca::UI {
 
         m_textView->Hide();
         m_ocrView->Hide();
+        m_subtitleView->Hide();
         m_dictView->Hide();
         m_logView->Hide();
         m_settingsView->Hide();
@@ -683,15 +760,19 @@ namespace LinguaAlpaca::UI {
             }
             break;
         case 2:
+            EnsureViewTheme(m_subtitleView, m_subtitleViewTheme, currentTheme, [this]() { m_subtitleView->UpdateTheme(); });
+            m_subtitleView->Show();
+            break;
+        case 3:
             EnsureViewTheme(m_dictView, m_dictViewTheme, currentTheme, [this]() { m_dictView->UpdateTheme(); });
             m_dictView->Show();
             m_dictView->RefreshDictList();
             break;
-        case 3:
+        case 4:
             EnsureViewTheme(m_logView, m_logViewTheme, currentTheme, [this]() { m_logView->UpdateTheme(); });
             m_logView->Show();
             break;
-        case 4:
+        case 5:
             EnsureViewTheme(m_settingsView, m_settingsViewTheme, currentTheme, [this]() { m_settingsView->UpdateTheme(); });
             m_settingsView->Show();
             break;

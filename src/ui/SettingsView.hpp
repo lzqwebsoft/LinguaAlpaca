@@ -76,6 +76,13 @@ private:
     void OnTestLayoutModel(wxCommandEvent& event);
     void UpdateLayoutStatus();
 
+    // 语音识别 (ASR) 与 VAD 模型事件
+    void OnBrowseAsrModel(wxCommandEvent& event);
+    void OnBrowseVadModel(wxCommandEvent& event);
+    void OnSaveAsrConfig(wxCommandEvent& event);
+    void OnTestAsrModel(wxCommandEvent& event);
+    void UpdateAsrStatus();
+
     std::shared_ptr<ModelManager> m_modelManager;
     std::shared_ptr<ConfigManager> m_configManager;
     wxTimer m_statusTimer;
@@ -113,6 +120,12 @@ private:
     wxString m_lastLayoutPath;
     bool m_lastLayoutFileExists{false};
 
+    wxString m_lastAsrPath;
+    wxString m_lastVadPath;
+    ServerHealthState m_lastAsrState{ServerHealthState::Unconfigured};
+    bool m_lastAsrFileExists{false};
+    bool m_lastVadFileExists{false};
+
     // 词典渲染缓存 (避免无变化的重复销毁重建)
     struct RenderedDictKey {
         std::string bookName;
@@ -130,6 +143,8 @@ private:
     wxStaticBitmap* m_ocrInfoIcon{nullptr};
     wxStaticBitmap* m_layoutTitleIcon{nullptr};
     wxStaticBitmap* m_layoutInfoIcon{nullptr};
+    wxStaticBitmap* m_asrTitleIcon{nullptr};
+    wxStaticBitmap* m_asrInfoIcon{nullptr};
     wxStaticBitmap* m_selectionTitleIcon{nullptr};
     wxStaticBitmap* m_dictTitleIcon{nullptr};
     wxStaticBitmap* m_dictInfoIcon{nullptr};
@@ -230,6 +245,31 @@ private:
     wxPanel* m_layoutFooterPanel{nullptr};
     wxStaticText* m_layoutFooterText{nullptr};
     wxHyperlinkCtrl* m_layoutModelLink{nullptr};
+
+    // UI Elements - 2.8 语音识别 (ASR) 与 Silero VAD 模型 Group
+    wxPanel* m_asrCard{nullptr};
+    wxStaticText* m_asrTitleText{nullptr};
+    StatusBadge* m_asrStatusBadge{nullptr};
+
+    wxStaticText* m_asrPathLabel{nullptr};
+    CustomInputBox* m_asrPathCtrl{nullptr};
+    CustomButton* m_asrBrowseBtn{nullptr};
+
+    wxStaticText* m_vadPathLabel{nullptr};
+    CustomInputBox* m_vadPathCtrl{nullptr};
+    CustomButton* m_vadBrowseBtn{nullptr};
+    wxStaticText* m_vadStatusHintText{nullptr};
+
+    wxStaticText* m_asrProviderLabel{nullptr};
+    CustomChoice* m_asrProviderChoice{nullptr};
+
+    CustomButton* m_asrSaveBtn{nullptr};
+    CustomButton* m_asrTestBtn{nullptr};
+
+    wxPanel* m_asrFooterPanel{nullptr};
+    wxStaticText* m_asrFooterText{nullptr};
+    wxHyperlinkCtrl* m_asrModelLink{nullptr};
+    wxHyperlinkCtrl* m_vadModelLink{nullptr};
 
     // UI Elements - 3. 划词翻译 Group
     wxPanel* m_selectionCard{nullptr};

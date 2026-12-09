@@ -2,7 +2,10 @@
 #include "ModelManager.hpp"
 #include "I18n.hpp"
 #include "engine/DocLayoutEngine.hpp"
+#include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/SileroVadEngine.hpp"
 #include "core/document/DocumentPipeline.hpp"
+#include "core/subtitle/LiveSubtitleService.hpp"
 
 #include <iostream>
 #include <filesystem>
@@ -29,6 +32,8 @@ namespace LinguaAlpaca {
 		m_ocrClient = std::make_shared<LlamaClient>(m_ocrServer);
 		m_dictEngine = std::make_shared<DictEngine>();
 		m_layoutEngine = std::make_shared<DocLayoutEngine>();
+		m_asrEngine = std::make_shared<SenseVoiceAsrEngine>();
+		m_vadEngine = std::make_shared<SileroVadEngine>();
 
 		if (m_configManager) {
 			auto cfg = m_configManager->GetConfig();
@@ -60,6 +65,14 @@ namespace LinguaAlpaca {
 			m_documentPipeline = std::make_shared<DocumentPipeline>(shared_from_this(), m_layoutEngine);
 		}
 		return m_documentPipeline;
+	}
+
+	std::shared_ptr<LiveSubtitleService> ModelManager::GetLiveSubtitleService() {
+		std::lock_guard<std::mutex> lock(m_pipelineMutex);
+		if (!m_liveSubtitleService) {
+			m_liveSubtitleService = std::make_shared<LiveSubtitleService>(shared_from_this());
+		}
+		return m_liveSubtitleService;
 	}
 
 	ModelManager::~ModelManager() {
@@ -96,6 +109,25 @@ namespace LinguaAlpaca {
 			}
 			m_isOcrSwitching.store(false, std::memory_order_release);
 		}
+
+		if (type == TargetModelType::Asr || type == TargetModelType::None) {
+			std::shared_ptr<LiveSubtitleService> subService;
+			{
+				std::lock_guard<std::mutex> lock(m_pipelineMutex);
+				subService = m_liveSubtitleService;
+			}
+			if (subService && subService->IsRunning()) {
+				subService->Stop();
+			}
+			std::lock_guard<std::mutex> lock(m_asrSwitchMutex);
+			if (m_asrEngine && m_asrEngine->IsLoaded()) {
+				m_asrEngine->Unload();
+			}
+			if (m_vadEngine && m_vadEngine->IsLoaded()) {
+				m_vadEngine->Unload();
+			}
+			m_isAsrSwitching.store(false, std::memory_order_release);
+		}
 	}
 
 	bool ModelManager::IsSwitching(TargetModelType type) const {
@@ -105,8 +137,12 @@ namespace LinguaAlpaca {
 		if (type == TargetModelType::Ocr) {
 			return m_isOcrSwitching.load(std::memory_order_acquire);
 		}
+		if (type == TargetModelType::Asr) {
+			return m_isAsrSwitching.load(std::memory_order_acquire);
+		}
 		return m_isTransSwitching.load(std::memory_order_acquire) ||
-			   m_isOcrSwitching.load(std::memory_order_acquire);
+			   m_isOcrSwitching.load(std::memory_order_acquire) ||
+			   m_isAsrSwitching.load(std::memory_order_acquire);
 	}
 
 	void ModelManager::EnsureModelAsync(
@@ -369,6 +405,97 @@ namespace LinguaAlpaca {
 				}
 			}).detach();
 		}
+		else if (type == TargetModelType::Asr) {
+			std::string resolvedAsrPath = SenseVoiceAsrEngine::ResolveModelPath(appConfig.asrModelPath);
+			if (resolvedAsrPath.empty()) {
+				for (const auto& cand : ModelPresets::Asr::DefaultCandidatePaths()) {
+					resolvedAsrPath = SenseVoiceAsrEngine::ResolveModelPath(cand);
+					if (!resolvedAsrPath.empty()) break;
+				}
+			}
+
+			if (resolvedAsrPath.empty()) {
+				ServerStatusInfo info;
+				info.state = ServerHealthState::Unconfigured;
+				info.message = TR_STD("core.model.asr_missing");
+				info.activeType = type;
+				if (onComplete) onComplete(false, info);
+				return;
+			}
+
+			std::string resolvedVadPath = SileroVadEngine::ResolveVadModelPath(appConfig.vadModelPath);
+			if (resolvedVadPath.empty() && appConfig.vadModelPath == ModelPresets::Vad::kDefaultModelPath) {
+				for (const auto& cand : ModelPresets::Vad::DefaultCandidatePaths()) {
+					resolvedVadPath = SileroVadEngine::ResolveVadModelPath(cand);
+					if (!resolvedVadPath.empty()) break;
+				}
+			}
+
+			bool asrReady = m_asrEngine && m_asrEngine->IsLoaded() && m_asrEngine->GetModelPath() == resolvedAsrPath;
+			bool vadMatches = resolvedVadPath.empty()
+				? (!m_vadEngine || !m_vadEngine->IsLoaded())
+				: (m_vadEngine && m_vadEngine->IsLoaded() && m_vadEngine->GetModelPath() == resolvedVadPath);
+
+			if (asrReady && vadMatches && !m_isAsrSwitching.load(std::memory_order_acquire)) {
+				ServerStatusInfo info;
+				info.state = ServerHealthState::Ready;
+				info.message = TR_STD("core.model.asr_ready");
+				info.activeType = type;
+				info.currentModel = resolvedAsrPath;
+				if (onComplete) onComplete(true, info);
+				return;
+			}
+
+			m_isAsrSwitching.store(true, std::memory_order_release);
+			auto aliveToken = m_aliveToken;
+			std::thread([this, aliveToken, resolvedAsrPath, resolvedVadPath, appConfig, type, onProgress, onComplete]() {
+				std::lock_guard<std::mutex> lock(m_asrSwitchMutex);
+				if (!aliveToken->load()) return;
+
+				if (onProgress) {
+					onProgress(TR_STD("core.model.asr_loading"));
+				}
+
+				AsrConfig asrCfg;
+				asrCfg.modelPath = resolvedAsrPath;
+				asrCfg.executionProvider = appConfig.asrExecutionProvider;
+				asrCfg.threads = appConfig.asrThreads;
+				asrCfg.useItn = true;
+
+				bool ok = m_asrEngine && m_asrEngine->Initialize(asrCfg);
+
+				// 同步加载或卸载 Silero VAD（未配置时不阻塞 ASR，自动降级为能量检测）
+				if (m_vadEngine) {
+					if (!resolvedVadPath.empty()) {
+						m_vadEngine->Initialize(resolvedVadPath, 1);
+					} else if (m_vadEngine->IsLoaded()) {
+						m_vadEngine->Unload();
+					}
+				}
+
+				ServerStatusInfo finalInfo;
+				finalInfo.activeType = type;
+				finalInfo.currentModel = resolvedAsrPath;
+				if (ok) {
+					finalInfo.state = ServerHealthState::Ready;
+					finalInfo.message = TR_STD("core.model.asr_loaded");
+				} else {
+					finalInfo.state = ServerHealthState::Error;
+					finalInfo.message = TR_FMT_STD("core.model.asr_failed", m_asrEngine ? m_asrEngine->GetLastError() : "unknown");
+				}
+
+				{
+					std::lock_guard<std::mutex> cacheLock(m_healthCacheMutex);
+					m_healthCache[static_cast<int>(type)] = { finalInfo, std::chrono::steady_clock::now() };
+				}
+
+				m_isAsrSwitching.store(false, std::memory_order_release);
+
+				if (aliveToken->load() && onComplete) {
+					onComplete(ok, finalInfo);
+				}
+			}).detach();
+		}
 	}
 
 	void ModelManager::StopModelAsync(TargetModelType type, std::function<void()> onComplete) {
@@ -445,6 +572,29 @@ namespace LinguaAlpaca {
 			} else {
 				info.state = ServerHealthState::Offline;
 				info.message = TR_STD("core.model.layout_not_ready");
+			}
+		}
+		else if (targetType == TargetModelType::Asr) {
+			std::string resolvedPath = SenseVoiceAsrEngine::ResolveModelPath(appConfig.asrModelPath);
+			if (resolvedPath.empty()) {
+				for (const auto& cand : ModelPresets::Asr::DefaultCandidatePaths()) {
+					resolvedPath = SenseVoiceAsrEngine::ResolveModelPath(cand);
+					if (!resolvedPath.empty()) break;
+				}
+			}
+			info.currentModel = resolvedPath.empty() ? appConfig.asrModelPath : resolvedPath;
+			if (m_isAsrSwitching.load(std::memory_order_acquire)) {
+				info.state = ServerHealthState::Loading;
+				info.message = TR_STD("core.model.asr_loading");
+			} else if (m_asrEngine && m_asrEngine->IsLoaded()) {
+				info.state = ServerHealthState::Ready;
+				info.message = TR_STD("core.model.asr_ready");
+			} else if (resolvedPath.empty()) {
+				info.state = ServerHealthState::Unconfigured;
+				info.message = TR_STD("core.model.asr_unconfigured");
+			} else {
+				info.state = ServerHealthState::Offline;
+				info.message = TR_STD("core.model.asr_not_ready");
 			}
 		}
 		else {

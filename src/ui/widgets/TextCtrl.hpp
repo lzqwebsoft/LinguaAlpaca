@@ -2,6 +2,7 @@
 #pragma execution_character_set("utf-8")
 
 #include <wx/wx.h>
+#include <functional>
 #include <string>
 #include "ScrollBar.hpp"
 
@@ -31,6 +32,17 @@ public:
     void WriteText(const wxString& text);
     void SetHint(const wxString& hint);
     bool SetDefaultStyle(const wxTextAttr& style);
+    bool SetRangeStyle(long from, long to, const wxTextAttr& style);
+    /// 设置文本框内部文字四周留白 (macOS textContainerInset / Windows EM_SETMARGINS)
+    void SetTextPadding(int padX, int padY);
+    /// 为指定字符区间绘制带内边距、边框与圆角的现代化高亮背景卡片 (macOS CALayer / Windows RichEdit 降级)
+    void SetHighlightBlock(long from, long to,
+                           const wxColour& bgColour,
+                           const wxColour& borderColour,
+                           double cornerRadiusDip = 8.0,
+                           int padXDip = 10,
+                           int padYDip = 5);
+    void ClearHighlightBlock();
     void ShowPosition(long pos);
     long GetLastPosition() const;
     int GetNumberOfLines() const { return m_textCtrl ? m_textCtrl->GetNumberOfLines() : 0; }
@@ -75,6 +87,7 @@ public:
     // 滚动同步
     void ScrollToLine(int targetLine);
     void UpdateScrollInfo();
+    void SetUserScrollCallback(std::function<void()> cb) { m_onUserScroll = std::move(cb); }
 
     // 净化原生 Cocoa/RichEdit 文本与视图属性，杜绝底色残留
     void SanitizeNativeTextAttributes(bool stripStorageBg = true);
@@ -103,9 +116,20 @@ private:
     bool m_isMarkdownMode{false};
     std::string m_rawMarkdown;
 
-    // macOS 专用滚动通知观察者
+    // macOS 专用滚动通知观察者与圆角高亮层
     void* m_macScrollObserver{nullptr};
+    void* m_macHighlightLayer{nullptr};
+    long m_hlFrom{-1};
+    long m_hlTo{-1};
+    wxColour m_hlBg;
+    wxColour m_hlBorder;
+    double m_hlRadius{8.0};
+    int m_hlPadX{10};
+    int m_hlPadY{5};
+    void UpdateHighlightBlockGeometry();
+
     bool m_suppressTextEvent{false};
+    std::function<void()> m_onUserScroll;
 };
 
 } // namespace LinguaAlpaca::UI

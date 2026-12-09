@@ -19,12 +19,18 @@ public:
 private:
     void OnLeftClick(wxTaskBarIconEvent& event);
     void OnShowMain(wxCommandEvent& event);
+    void OnToggleSubtitle(wxCommandEvent& event);
+    void OnToggleOverlay(wxCommandEvent& event);
+    void OnUnlockOverlay(wxCommandEvent& event);
     void OnExit(wxCommandEvent& event);
 
     MainFrame* m_mainFrame{nullptr};
 
     enum {
         ID_TRAY_SHOW = wxID_HIGHEST + 1001,
+        ID_TRAY_TOGGLE_SUBTITLE,
+        ID_TRAY_TOGGLE_OVERLAY,
+        ID_TRAY_UNLOCK_OVERLAY,
         ID_TRAY_EXIT
     };
 };

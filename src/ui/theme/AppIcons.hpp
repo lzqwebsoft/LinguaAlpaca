@@ -66,10 +66,17 @@ inline constexpr const char *TRANSLATE = R"(
 </svg>
 )";
 
-// 7. 中断翻译 (Stop Square)
+// 7. 中断翻译 (Stop Square) & 暂停 (Pause)
 inline constexpr const char *STOP = R"(
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
   <rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>
+</svg>
+)";
+
+inline constexpr const char *PAUSE = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="6" y="4" width="4" height="16" rx="1"/>
+  <rect x="14" y="4" width="4" height="16" rx="1"/>
 </svg>
 )";
 
@@ -382,6 +389,53 @@ inline constexpr const char *EXPORT = R"(
   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
   <polyline points="17 8 12 3 7 8"/>
   <line x1="12" y1="3" x2="12" y2="15"/>
+</svg>
+)";
+
+// 41. 麦克风 / 语音识别 (Microphone)
+inline constexpr const char *MICROPHONE = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+  <line x1="12" y1="19" x2="12" y2="22"/>
+</svg>
+)";
+
+// 42. 实时字幕 (Captions / Subtitles)
+inline constexpr const char *SUBTITLE = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="14" x="3" y="5" rx="2" ry="2"/>
+  <path d="M7 15h4"/>
+  <path d="M15 15h2"/>
+  <path d="M7 11h2"/>
+  <path d="M13 11h4"/>
+</svg>
+)";
+
+// 43. 音频波形 / VAD (Audio Lines)
+inline constexpr const char *AUDIO_WAVE = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 10v3"/>
+  <path d="M6 6v11"/>
+  <path d="M10 3v18"/>
+  <path d="M14 8v7"/>
+  <path d="M18 5v13"/>
+  <path d="M22 10v3"/>
+</svg>
+)";
+
+// 44. 锁定 / 解锁 (Lock / Unlock)
+inline constexpr const char *LOCK = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+  <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+</svg>
+)";
+
+inline constexpr const char *UNLOCK = R"(
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+  <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
 </svg>
 )";
 

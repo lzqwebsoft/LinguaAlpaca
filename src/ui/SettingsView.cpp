@@ -4,6 +4,8 @@
 #include "core/ClipboardHelper.hpp"
 #include "core/Downloader.hpp"
 #include "engine/DocLayoutEngine.hpp"
+#include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/SileroVadEngine.hpp"
 #include "theme/IconManager.hpp"
 #include "theme/Theme.hpp"
 #include "theme/PlatformThemeHelper.hpp"
@@ -28,6 +30,7 @@ SettingsView::SettingsView(wxWindow* parent, std::shared_ptr<ModelManager> model
         UpdateTranslationStatus();
         UpdateOcrStatus();
         UpdateLayoutStatus();
+        UpdateAsrStatus();
     });
 }
 
@@ -43,6 +46,7 @@ bool SettingsView::Show(bool show) {
         UpdateTranslationStatus();
         UpdateOcrStatus();
         UpdateLayoutStatus();
+        UpdateAsrStatus();
         if (!m_statusTimer.IsRunning()) {
             m_statusTimer.Start(1500);
         }
@@ -684,6 +688,160 @@ void SettingsView::InitUI() {
     addCard(m_layoutCard);
 
     // ====================================================================
+    // Group 2.8: 语音识别与 VAD 模型 (ASR & Silero VAD ONNX Settings Card)
+    // ====================================================================
+    m_asrCard = new wxPanel(m_contentPanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+    m_asrCard->SetBackgroundColour(palette.cardBg);
+    SetupCardStyle(m_asrCard);
+
+    wxBoxSizer* asrCardSizer = new wxBoxSizer(wxVERTICAL);
+
+    // 卡片标题 + 状态指示
+    wxBoxSizer* asrTitleSizer = new wxBoxSizer(wxHORIZONTAL);
+    wxBitmapBundle asrTitleBundle = IconManager::GetIconBundle(SVG::MICROPHONE, wxSize(18, 18), palette.accentPrimary);
+    m_asrTitleIcon = new wxStaticBitmap(m_asrCard, wxID_ANY, asrTitleBundle);
+
+    m_asrTitleText = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.title"));
+    m_asrTitleText->SetFont(ThemeFont::GetFont(FontRole::CardTitle));
+    m_asrTitleText->SetForegroundColour(palette.textPrimary);
+
+    m_asrStatusBadge = new StatusBadge(m_asrCard);
+
+    asrTitleSizer->Add(m_asrTitleIcon, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
+    asrTitleSizer->Add(m_asrTitleText, 0, wxALIGN_CENTER_VERTICAL);
+    asrTitleSizer->AddStretchSpacer(1);
+    asrTitleSizer->Add(m_asrStatusBadge, 0, wxALIGN_CENTER_VERTICAL);
+    asrCardSizer->Add(asrTitleSizer, 0, wxEXPAND | wxALL, 16_dip);
+
+    // 行 1: SenseVoiceSmall ONNX 模型文件/目录选择
+    wxBoxSizer* asrPathSizer = new wxBoxSizer(wxHORIZONTAL);
+    m_asrPathLabel = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.model_label"), wxDefaultPosition, dip(90, -1));
+    m_asrPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_asrPathLabel->SetForegroundColour(palette.textPrimary);
+
+    m_asrPathCtrl = new CustomInputBox(m_asrCard, wxID_ANY, L"",
+                                       TR("settings.asr.path_placeholder"),
+                                       wxDefaultPosition, dip(-1, 38));
+    m_asrPathCtrl->SetPrefixIcon(SVG::MICROPHONE, dip(16, 16));
+
+    m_asrBrowseBtn = new CustomButton(m_asrCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
+    m_asrBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
+
+    asrPathSizer->Add(m_asrPathLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
+    asrPathSizer->Add(m_asrPathCtrl, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
+    asrPathSizer->Add(m_asrBrowseBtn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
+    asrCardSizer->Add(asrPathSizer, 0, wxEXPAND | wxBOTTOM, 10_dip);
+
+    // 行 2: Silero VAD ONNX 模型路径选择 (独立设置位置)
+    wxBoxSizer* vadPathSizer = new wxBoxSizer(wxHORIZONTAL);
+    m_vadPathLabel = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.vad_label"), wxDefaultPosition, dip(90, -1));
+    m_vadPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_vadPathLabel->SetForegroundColour(palette.textPrimary);
+
+    m_vadPathCtrl = new CustomInputBox(m_asrCard, wxID_ANY, L"",
+                                       TR("settings.asr.vad_placeholder"),
+                                       wxDefaultPosition, dip(-1, 38));
+    m_vadPathCtrl->SetPrefixIcon(SVG::AUDIO_WAVE, dip(16, 16));
+
+    m_vadBrowseBtn = new CustomButton(m_asrCard, wxID_ANY, TR("common.browse"), ButtonStyle::Secondary, wxDefaultPosition, dip(96, 38));
+    m_vadBrowseBtn->SetIcon(SVG::BROWSE, dip(16, 16));
+
+    vadPathSizer->Add(m_vadPathLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
+    vadPathSizer->Add(m_vadPathCtrl, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
+    vadPathSizer->Add(m_vadBrowseBtn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
+    asrCardSizer->Add(vadPathSizer, 0, wxEXPAND | wxBOTTOM, 6_dip);
+
+    // Silero VAD 状态提示行
+    m_vadStatusHintText = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.vad_fallback_hint"));
+    m_vadStatusHintText->SetFont(ThemeFont::GetFont(FontRole::Caption));
+    m_vadStatusHintText->SetForegroundColour(palette.textSecondary);
+    asrCardSizer->Add(m_vadStatusHintText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12_dip);
+
+    // 行 3: 计算加速提供程序选择
+    wxBoxSizer* asrParamSizer = new wxBoxSizer(wxHORIZONTAL);
+    m_asrProviderLabel = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.compute_accel"), wxDefaultPosition, dip(90, -1));
+    m_asrProviderLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_asrProviderLabel->SetForegroundColour(palette.textPrimary);
+
+    wxArrayString asrProviderModes;
+    asrProviderModes.Add(TR("settings.layout.provider.cpu"));
+#if defined(_WIN32)
+    asrProviderModes.Add(TR("settings.layout.provider.directml"));
+#elif defined(__APPLE__)
+    asrProviderModes.Add(TR("settings.layout.provider.coreml"));
+#else
+    asrProviderModes.Add(TR("settings.layout.provider.hw"));
+#endif
+    m_asrProviderChoice = new CustomChoice(m_asrCard, wxID_ANY, wxDefaultPosition, dip(270, 34), asrProviderModes);
+    m_asrProviderChoice->SetSelection(0);
+
+    asrParamSizer->Add(m_asrProviderLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
+    asrParamSizer->Add(m_asrProviderChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 14_dip);
+    asrCardSizer->Add(asrParamSizer, 0, wxEXPAND | wxBOTTOM, 12_dip);
+
+    // 行 4: 操作按钮 (保存配置 / 测试加载)
+    wxBoxSizer* asrActionSizer = new wxBoxSizer(wxHORIZONTAL);
+    m_asrSaveBtn = new CustomButton(m_asrCard, wxID_ANY, TR("settings.asr.save_btn"), ButtonStyle::Primary, wxDefaultPosition, dip(156, 38));
+    m_asrSaveBtn->SetIcon(SVG::SAVE, dip(15, 15), *wxWHITE);
+
+    m_asrTestBtn = new CustomButton(m_asrCard, wxID_ANY, TR("settings.asr.test_btn"), ButtonStyle::Secondary, wxDefaultPosition, dip(156, 38));
+    m_asrTestBtn->SetIcon(SVG::TEST, dip(15, 15));
+
+    asrActionSizer->Add(m_asrSaveBtn, 0, wxRIGHT, 10_dip);
+    asrActionSizer->Add(m_asrTestBtn, 0);
+    asrCardSizer->Add(asrActionSizer, 0, wxLEFT | wxBOTTOM, 14_dip);
+
+    // 底部模型说明与双模型下载链接 (SenseVoiceSmall-ONNX + Silero VAD ONNX)
+    m_asrFooterPanel = new wxPanel(m_asrCard, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+    m_asrFooterPanel->SetBackgroundColour(palette.cardBg);
+    wxBoxSizer* asrFooterMainSizer = new wxBoxSizer(wxVERTICAL);
+
+    wxBoxSizer* asrFooterTipRow = new wxBoxSizer(wxHORIZONTAL);
+    wxBitmapBundle asrInfoBundle = IconManager::GetIconBundle(SVG::INFO, wxSize(15, 15), palette.accentPrimary);
+    m_asrInfoIcon = new wxStaticBitmap(m_asrFooterPanel, wxID_ANY, asrInfoBundle);
+
+    m_asrFooterText = new wxStaticText(m_asrFooterPanel, wxID_ANY, TR("settings.asr.footer_tip"));
+    m_asrFooterText->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_asrFooterText->SetForegroundColour(palette.textSecondary);
+
+    asrFooterTipRow->Add(m_asrInfoIcon, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6_dip);
+    asrFooterTipRow->Add(m_asrFooterText, 1, wxALIGN_CENTER_VERTICAL);
+
+    wxBoxSizer* asrFooterLinksRow = new wxBoxSizer(wxHORIZONTAL);
+    m_asrModelLink = new wxHyperlinkCtrl(m_asrFooterPanel, wxID_ANY,
+                                         wxString::FromUTF8(ModelPresets::Asr::kLinkLabel),
+                                         wxString::FromUTF8(ModelPresets::Asr::kDownloadUrl));
+    m_asrModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_asrModelLink->SetNormalColour(palette.accentPrimary);
+    m_asrModelLink->SetHoverColour(palette.accentHover);
+
+    wxStaticText* asrLinkMidSep = new wxStaticText(m_asrFooterPanel, wxID_ANY, L"  |  ");
+    asrLinkMidSep->SetFont(ThemeFont::GetFont(FontRole::Control));
+    asrLinkMidSep->SetForegroundColour(palette.textSecondary);
+    m_theme.BindText(TextRole::Secondary, asrLinkMidSep);
+
+    m_vadModelLink = new wxHyperlinkCtrl(m_asrFooterPanel, wxID_ANY,
+                                         wxString::FromUTF8(ModelPresets::Vad::kLinkLabel),
+                                         wxString::FromUTF8(ModelPresets::Vad::kDownloadUrl));
+    m_vadModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_vadModelLink->SetNormalColour(palette.accentPrimary);
+    m_vadModelLink->SetHoverColour(palette.accentHover);
+
+    asrFooterLinksRow->AddSpacer(21_dip);
+    asrFooterLinksRow->Add(m_asrModelLink, 0, wxALIGN_CENTER_VERTICAL);
+    asrFooterLinksRow->Add(asrLinkMidSep, 0, wxALIGN_CENTER_VERTICAL);
+    asrFooterLinksRow->Add(m_vadModelLink, 0, wxALIGN_CENTER_VERTICAL);
+
+    asrFooterMainSizer->Add(asrFooterTipRow, 0, wxEXPAND | wxBOTTOM, 4_dip);
+    asrFooterMainSizer->Add(asrFooterLinksRow, 0, wxEXPAND);
+    m_asrFooterPanel->SetSizer(asrFooterMainSizer);
+
+    asrCardSizer->Add(m_asrFooterPanel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 16_dip);
+
+    m_asrCard->SetSizer(asrCardSizer);
+    addCard(m_asrCard);
+
+    // ====================================================================
     // Group 3: 划词翻译设置卡片
     // ====================================================================
     m_selectionCard = new wxPanel(m_contentPanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
@@ -1015,8 +1173,8 @@ void SettingsView::InitUI() {
     // 声明式主题绑定 (自定义 IThemeable 组件与自绘按钮由 Apply 自动递归更新)
     m_theme.BindBg(BgRole::Window, true, m_topStickyPanel, m_modelApiPanel, m_ocrApiPanel, m_scrollBar);
     m_theme.BindBg(BgRole::Window, false, m_viewport, m_contentPanel);
-    m_theme.BindBg(BgRole::Card, true, m_modelCard, m_ocrCard, m_layoutCard, m_selectionCard, m_dictCard, m_logCard, m_prefCard, m_dictListContainer, m_prefDivider1, m_prefDivider2);
-    m_theme.BindBg(BgRole::Card, false, m_ocrFooterPanel, m_layoutFooterPanel);
+    m_theme.BindBg(BgRole::Card, true, m_modelCard, m_ocrCard, m_layoutCard, m_asrCard, m_selectionCard, m_dictCard, m_logCard, m_prefCard, m_dictListContainer, m_prefDivider1, m_prefDivider2);
+    m_theme.BindBg(BgRole::Card, false, m_ocrFooterPanel, m_layoutFooterPanel, m_asrFooterPanel);
     m_theme.BindTextBg(TextRole::Primary, BgRole::Window, false, m_dictDirPathCtrl);
 
     m_theme.BindIcon(m_headerTitleIcon, SVG::SETTINGS, wxSize(22, 22));
@@ -1026,6 +1184,8 @@ void SettingsView::InitUI() {
     m_theme.BindIcon(m_ocrInfoIcon, SVG::INFO, wxSize(15, 15));
     m_theme.BindIcon(m_layoutTitleIcon, SVG::LAYOUT, wxSize(18, 18));
     m_theme.BindIcon(m_layoutInfoIcon, SVG::INFO, wxSize(15, 15));
+    m_theme.BindIcon(m_asrTitleIcon, SVG::MICROPHONE, wxSize(18, 18));
+    m_theme.BindIcon(m_asrInfoIcon, SVG::INFO, wxSize(15, 15));
     m_theme.BindIcon(m_selectionTitleIcon, SVG::TRANSLATE, wxSize(18, 18));
     m_theme.BindIcon(m_dictTitleIcon, SVG::DICTIONARY, wxSize(18, 18));
     m_theme.BindIcon(m_dictInfoIcon, SVG::INFO, wxSize(15, 15));
@@ -1038,13 +1198,15 @@ void SettingsView::InitUI() {
                      m_ocrTitleText, m_ocrMainLabel, m_ocrMmprojLabel,
                      m_ocrGpuLabel, m_ocrNglLabel, m_ocrPortLabel, m_ocrCtxLabel,
                      m_layoutTitleText, m_layoutPathLabel, m_layoutProviderLabel,
+                     m_asrTitleText, m_asrPathLabel, m_vadPathLabel, m_asrProviderLabel,
                      m_selectionTitleText, m_modifierKeyLabel,
                      m_dictTitleText, m_dictDirLabel,
                      m_logTitleText, m_prefTitle, m_uiLangLabel, m_aboutTitleText);
     m_theme.BindText(TextRole::Secondary,
                      m_subTitleText, m_modelParallelHint, m_ocrFooterText, m_layoutFooterText,
+                     m_asrFooterText, m_vadStatusHintText,
                      m_dictListTitleText, m_logPathInfoText, m_uiLangDescText, m_aboutDescText);
-    m_theme.BindLink(m_transModelLink, m_ocrModelLink, m_layoutModelLink, m_dictDownloadLink);
+    m_theme.BindLink(m_transModelLink, m_ocrModelLink, m_layoutModelLink, m_asrModelLink, m_vadModelLink, m_dictDownloadLink);
     m_theme.BindNative(m_selectionModeRadio, m_themeRadioBox);
 
     // 声明式多语言热切换绑定
@@ -1139,6 +1301,31 @@ void SettingsView::InitUI() {
     m_i18n.BindLabel(m_layoutSaveBtn, "settings.layout.save_btn");
     m_i18n.BindLabel(m_layoutTestBtn, "settings.layout.test_btn");
     m_i18n.BindLabel(m_layoutFooterText, "settings.layout.footer_tip");
+
+    m_i18n.BindLabel(m_asrTitleText, "settings.asr.title");
+    m_i18n.BindLabel(m_asrPathLabel, "settings.asr.model_label");
+    m_i18n.BindHint(m_asrPathCtrl, "settings.asr.path_placeholder");
+    m_i18n.BindLabel(m_asrBrowseBtn, "common.browse");
+    m_i18n.BindLabel(m_vadPathLabel, "settings.asr.vad_label");
+    m_i18n.BindHint(m_vadPathCtrl, "settings.asr.vad_placeholder");
+    m_i18n.BindLabel(m_vadBrowseBtn, "common.browse");
+    m_i18n.BindLabel(m_asrProviderLabel, "settings.compute_accel");
+    m_i18n.BindCustom(m_asrProviderChoice, [](CustomChoice* c) {
+        int sel = c->GetSelection();
+        c->Clear();
+        c->Append(TR("settings.layout.provider.cpu"));
+#if defined(_WIN32)
+        c->Append(TR("settings.layout.provider.directml"));
+#elif defined(__APPLE__)
+        c->Append(TR("settings.layout.provider.coreml"));
+#else
+        c->Append(TR("settings.layout.provider.hw"));
+#endif
+        c->SetSelection(sel >= 0 ? sel : 0);
+    });
+    m_i18n.BindLabel(m_asrSaveBtn, "settings.asr.save_btn");
+    m_i18n.BindLabel(m_asrTestBtn, "settings.asr.test_btn");
+    m_i18n.BindLabel(m_asrFooterText, "settings.asr.footer_tip");
 
     m_i18n.BindLabel(m_selectionTitleText, "settings.selection.title");
     m_i18n.BindLabel(m_selectionEnableCheck, "settings.selection.enable");
@@ -1264,6 +1451,14 @@ void SettingsView::InitUI() {
         if (m_layoutProviderChoice)
             m_layoutProviderChoice->SetSelection(cfg.layoutExecutionProvider);
 
+        // 语音识别 (ASR) 与 Silero VAD 参数回显
+        if (m_asrPathCtrl)
+            m_asrPathCtrl->SetValue(wxString::FromUTF8(cfg.asrModelPath));
+        if (m_vadPathCtrl)
+            m_vadPathCtrl->SetValue(wxString::FromUTF8(cfg.vadModelPath));
+        if (m_asrProviderChoice)
+            m_asrProviderChoice->SetSelection(cfg.asrExecutionProvider);
+
         SetSelectionConfig(cfg);
         SetDictConfig(cfg);
         SetLogConfig(cfg);
@@ -1297,6 +1492,12 @@ void SettingsView::InitUI() {
     m_layoutSaveBtn->Bind(wxEVT_BUTTON, &SettingsView::OnSaveLayoutConfig, this);
     m_layoutTestBtn->Bind(wxEVT_BUTTON, &SettingsView::OnTestLayoutModel, this);
 
+    // 事件绑定 - 语音识别 (ASR) 与 VAD 模型 Group
+    m_asrBrowseBtn->Bind(wxEVT_BUTTON, &SettingsView::OnBrowseAsrModel, this);
+    m_vadBrowseBtn->Bind(wxEVT_BUTTON, &SettingsView::OnBrowseVadModel, this);
+    m_asrSaveBtn->Bind(wxEVT_BUTTON, &SettingsView::OnSaveAsrConfig, this);
+    m_asrTestBtn->Bind(wxEVT_BUTTON, &SettingsView::OnTestAsrModel, this);
+
     // 事件绑定 - 划词翻译 Group
     m_selectionModeRadio->Bind(wxEVT_RADIOBOX, &SettingsView::OnSelectionModeChanged, this);
     m_selectionSaveBtn->Bind(wxEVT_BUTTON, &SettingsView::OnSaveSelectionConfig, this);
@@ -1319,6 +1520,7 @@ void SettingsView::InitUI() {
     UpdateTranslationStatus();
     UpdateOcrStatus();
     UpdateLayoutStatus();
+    UpdateAsrStatus();
 }
 
 void SettingsView::SetModelPath(const wxString& path) {
@@ -1865,6 +2067,148 @@ void SettingsView::OnTestLayoutModel(wxCommandEvent& WXUNUSED(event)) {
     }
 }
 
+void SettingsView::UpdateAsrStatus() {
+    if (!m_asrStatusBadge || !m_modelManager)
+        return;
+
+    auto info = m_modelManager->GetHealthStatus(TargetModelType::Asr);
+    wxString curAsrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue() : L"";
+    wxString curVadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue() : L"";
+
+    bool pathChanged = (curAsrPath != m_lastAsrPath || curVadPath != m_lastVadPath);
+    if (pathChanged) {
+        m_lastAsrPath = curAsrPath;
+        m_lastVadPath = curVadPath;
+        m_lastAsrFileExists = !SenseVoiceAsrEngine::ResolveModelPath(curAsrPath.ToUTF8().data()).empty();
+        m_lastVadFileExists = !SileroVadEngine::ResolveVadModelPath(curVadPath.ToUTF8().data()).empty();
+    }
+
+    if (!pathChanged && info.state == m_lastAsrState) {
+        return;
+    }
+    m_lastAsrState = info.state;
+
+    auto palette = ThemeColors::GetCurrentPalette();
+    if (info.state == ServerHealthState::Ready) {
+        m_asrStatusBadge->SetStatus(ServerHealthState::Ready, TR("settings.asr.status_loaded"));
+    } else if (info.state == ServerHealthState::Loading) {
+        m_asrStatusBadge->SetStatus(ServerHealthState::Loading, TR("settings.status.loading"));
+    } else if (m_lastAsrFileExists) {
+        m_asrStatusBadge->SetStatus(ServerHealthState::Offline, TR("settings.asr.status_ready_lazy"));
+    } else {
+        m_asrStatusBadge->SetStatus(ServerHealthState::Unconfigured, TR("settings.asr.status_missing"));
+    }
+
+    if (m_vadStatusHintText) {
+        if (m_lastVadFileExists) {
+            m_vadStatusHintText->SetLabel(TR("settings.asr.vad_ready_hint"));
+            m_vadStatusHintText->SetForegroundColour(palette.accentGreen);
+        } else {
+            m_vadStatusHintText->SetLabel(TR("settings.asr.vad_fallback_hint"));
+            m_vadStatusHintText->SetForegroundColour(palette.textSecondary);
+        }
+    }
+}
+
+void SettingsView::OnBrowseAsrModel(wxCommandEvent& WXUNUSED(event)) {
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_asr"), "", "",
+                                "ONNX Model Files (*.onnx)|*.onnx|All Files (*.*)|*.*",
+                                wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+
+    if (openFileDialog.ShowModal() == wxID_OK) {
+        wxString path = openFileDialog.GetPath();
+        if (m_asrPathCtrl)
+            m_asrPathCtrl->SetValue(path);
+        m_lastAsrPath.clear();
+        UpdateAsrStatus();
+    }
+}
+
+void SettingsView::OnBrowseVadModel(wxCommandEvent& WXUNUSED(event)) {
+    wxFileDialog openFileDialog(this, TR("settings.dlg.browse_vad"), "", "",
+                                "ONNX Model Files (*.onnx)|*.onnx|All Files (*.*)|*.*",
+                                wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+
+    if (openFileDialog.ShowModal() == wxID_OK) {
+        wxString path = openFileDialog.GetPath();
+        if (m_vadPathCtrl)
+            m_vadPathCtrl->SetValue(path);
+        m_lastVadPath.clear();
+        UpdateAsrStatus();
+    }
+}
+
+void SettingsView::OnSaveAsrConfig(wxCommandEvent& WXUNUSED(event)) {
+    wxString asrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue().Trim(true).Trim(false) : L"";
+    wxString vadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue().Trim(true).Trim(false) : L"";
+    int provider = m_asrProviderChoice ? m_asrProviderChoice->GetSelection() : 0;
+
+    if (m_configManager) {
+        m_configManager->SaveAsrConfig(asrPath.ToUTF8().data(), vadPath.ToUTF8().data(), provider, 0);
+    }
+
+    m_lastAsrPath.clear();
+    m_lastVadPath.clear();
+    UpdateAsrStatus();
+
+    std::string resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(asrPath.ToUTF8().data());
+    if (!resolvedAsr.empty()) {
+        if (m_modelManager) {
+            m_modelManager->EnsureModelAsync(TargetModelType::Asr, nullptr,
+                BindUi([this](bool, const ServerStatusInfo&) {
+                    m_lastAsrPath.clear();
+                    UpdateAsrStatus();
+                }));
+        }
+        wxMessageBox(TR("settings.msg.asr_saved"), TR("settings.msg.title"), wxOK | wxICON_INFORMATION, this);
+    } else {
+        wxMessageBox(TR("settings.msg.asr_saved_missing"), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
+    }
+}
+
+void SettingsView::OnTestAsrModel(wxCommandEvent& WXUNUSED(event)) {
+    wxString asrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue().Trim(true).Trim(false) : L"";
+    wxString vadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue().Trim(true).Trim(false) : L"";
+    std::string resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(asrPath.ToUTF8().data());
+    if (resolvedAsr.empty()) {
+        wxMessageBox(TR("settings.msg.asr_invalid_path"), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
+        return;
+    }
+
+    int provider = m_asrProviderChoice ? m_asrProviderChoice->GetSelection() : 0;
+    AsrConfig cfg;
+    cfg.modelPath = resolvedAsr;
+    cfg.executionProvider = provider;
+    cfg.threads = 4;
+
+    SenseVoiceAsrEngine testAsr;
+    bool asrOk = testAsr.Initialize(cfg);
+    if (!asrOk) {
+        wxMessageBox(TR_FMT("settings.msg.asr_test_failed", testAsr.GetLastError()),
+                     TR("settings.msg.test_failed_title"), wxOK | wxICON_ERROR, this);
+        return;
+    }
+
+    std::string resolvedVad = SileroVadEngine::ResolveVadModelPath(vadPath.ToUTF8().data());
+    wxString vadSummary;
+    if (!resolvedVad.empty()) {
+        SileroVadEngine testVad;
+        if (testVad.Initialize(resolvedVad, 1)) {
+            vadSummary = TR_FMT("settings.msg.vad_test_ok", resolvedVad);
+        } else {
+            vadSummary = TR_FMT("settings.msg.vad_test_failed", testVad.GetLastError());
+        }
+    } else {
+        vadSummary = TR("settings.msg.vad_test_fallback");
+    }
+
+    m_lastAsrPath.clear();
+    UpdateAsrStatus();
+
+    wxMessageBox(TR_FMT("settings.msg.asr_test_ok", resolvedAsr, vadSummary),
+                 TR("settings.msg.test_ok_title"), wxOK | wxICON_INFORMATION, this);
+}
+
 void SettingsView::UpdateTheme() {
     auto palette = ThemeColors::GetCurrentPalette();
     SetBackgroundColour(palette.windowBg);
@@ -1879,10 +2223,13 @@ void SettingsView::UpdateTheme() {
     m_lastOcrPort = -1;
     m_lastOcrMainPath.clear();
     m_lastOcrMmprojPath.clear();
+    m_lastAsrPath.clear();
+    m_lastVadPath.clear();
 
     UpdateTranslationStatus();
     UpdateOcrStatus();
     UpdateLayoutStatus();
+    UpdateAsrStatus();
     UpdateDictListSummary();
     UpdateLayoutAndScroll();
     Refresh();
@@ -1899,11 +2246,14 @@ void SettingsView::ApplyLanguage() {
     m_lastOcrMainPath.clear();
     m_lastOcrMmprojPath.clear();
     m_lastLayoutPath.clear();
+    m_lastAsrPath.clear();
+    m_lastVadPath.clear();
     m_renderedDictKeys.clear();
 
     UpdateTranslationStatus();
     UpdateOcrStatus();
     UpdateLayoutStatus();
+    UpdateAsrStatus();
     UpdateDictListSummary();
 
     if (m_topStickyPanel) {

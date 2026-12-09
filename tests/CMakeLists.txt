@@ -11,6 +11,7 @@ add_executable(unit_tests
     VersionCheckerTest.cpp
     DocumentPipelineTest.cpp
     I18nTest.cpp
+    AsrEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Logger.cpp
     ${CMAKE_SOURCE_DIR}/src/core/Config.cpp
     ${CMAKE_SOURCE_DIR}/src/core/I18n.cpp
@@ -32,9 +33,15 @@ add_executable(unit_tests
     ${CMAKE_SOURCE_DIR}/src/core/PlatformHelper.cpp
     ${CMAKE_SOURCE_DIR}/src/core/pdf/PdfHelper.cpp
     ${CMAKE_SOURCE_DIR}/src/core/document/DocumentPipeline.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/audio/AudioCaptureService.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/audio/AudioFileDecoder.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/audio/AudioPlayerService.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/subtitle/LiveSubtitleService.cpp
     ${CMAKE_SOURCE_DIR}/src/core/VersionChecker.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/LlamaCppTranslationEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/DocLayoutEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/SenseVoiceAsrEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/SileroVadEngine.cpp
 )
 
 # 确保编译测试前已构建 llama-server 可执行程序
@@ -69,7 +76,7 @@ else()
 endif()
 
 if(WIN32)
-    target_link_libraries(unit_tests PRIVATE ole32 oleaut32 windowsapp)
+    target_link_libraries(unit_tests PRIVATE ole32 oleaut32 windowsapp mfplat mfreadwrite mfuuid winmm)
     add_custom_command(TARGET unit_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND}
             -DDEST_DIR=$<TARGET_FILE_DIR:unit_tests>
@@ -87,6 +94,8 @@ elseif(APPLE)
     )
     set_source_files_properties(
         ${CMAKE_SOURCE_DIR}/src/core/WinTtsHelper.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/audio/AudioCaptureService.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/audio/AudioPlayerService.cpp
         PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
     )
     target_link_libraries(unit_tests PRIVATE
@@ -94,6 +103,9 @@ elseif(APPLE)
         "-framework ApplicationServices"
         "-framework Carbon"
         "-framework AVFoundation"
+        "-framework AudioToolbox"
+        "-framework ScreenCaptureKit"
+        "-framework CoreMedia"
     )
     set_target_properties(unit_tests PROPERTIES
         BUILD_RPATH "${PDFIUM_LIB_DIR};${ORT_LIB_DIR}"

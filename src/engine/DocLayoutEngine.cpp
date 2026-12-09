@@ -19,7 +19,7 @@
 namespace LinguaAlpaca {
 
 struct DocLayoutEngine::Impl {
-    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "DocLayoutEngine"};
+    std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
     std::vector<std::string> inputNames;
     std::vector<std::string> outputNames;
@@ -114,11 +114,15 @@ bool DocLayoutEngine::Initialize(const std::string& modelPath, int executionProv
 #endif
         }
 
+        if (!m_impl->env) {
+            m_impl->env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "DocLayoutEngine");
+            m_impl->env->DisableTelemetryEvents();
+        }
 #ifdef _WIN32
         std::wstring wModelPath = wxString::FromUTF8(actualPath).ToStdWstring();
-        m_impl->session = std::make_unique<Ort::Session>(m_impl->env, wModelPath.c_str(), sessionOptions);
+        m_impl->session = std::make_unique<Ort::Session>(*m_impl->env, wModelPath.c_str(), sessionOptions);
 #else
-        m_impl->session = std::make_unique<Ort::Session>(m_impl->env, actualPath.c_str(), sessionOptions);
+        m_impl->session = std::make_unique<Ort::Session>(*m_impl->env, actualPath.c_str(), sessionOptions);
 #endif
 
         Ort::AllocatorWithDefaultOptions allocator;

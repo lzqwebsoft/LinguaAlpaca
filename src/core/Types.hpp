@@ -347,7 +347,8 @@ enum class TargetModelType {
     None,
     Translation,
     Ocr,
-    DocLayout
+    DocLayout,
+    Asr
 };
 
 enum class ServerHealthState {

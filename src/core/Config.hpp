@@ -54,11 +54,26 @@ struct AppConfig {
 
     // 词典配置
     std::string dictDirPath;
+
+    // 语音识别 (ASR) 与 VAD 模型配置
+    std::string asrModelPath{ModelPresets::Asr::kDefaultModelPath};
+    std::string vadModelPath{ModelPresets::Vad::kDefaultModelPath};
+    int asrExecutionProvider{0}; // 0: CPU 模式, 1: 硬件加速 (DirectML / CoreML)
+    int asrThreads{0};           // ASR 计算线程数 (0 为自动)
+
+    // 实时字幕偏好配置
+    int subtitleAudioSource{0};          // 0: 系统外放音频, 1: 麦克风
+    std::string subtitleSourceLang{"auto"};
+    std::string subtitleTargetLang{"zh"};
+    bool subtitleBilingual{true};
+    int subtitleFontSize{18};
+    int subtitleOpacity{85};             // 悬浮字幕背景不透明度 (40~100)
+    bool subtitleClickThrough{false};    // 悬浮字幕鼠标穿透锁定模式
 };
 
 class ConfigManager {
 public:
-    ConfigManager();
+    explicit ConfigManager(std::string customConfigPath = "");
     ~ConfigManager() {
         if (m_asyncSaveFuture.valid()) {
             m_asyncSaveFuture.wait();
@@ -78,6 +93,9 @@ public:
     void SaveModelConfig(const std::string& path, int gpuLayers, int port = 0, int ctxSize = 4096, int threads = 0, int parallel = 1);
     void SaveOcrConfig(const std::string& ocrModelPath, const std::string& ocrMmprojPath, int ocrGpuLayers = 0, int port = 0, int ctxSize = 4096, int threads = 0, bool ocrMmprojOffload = false, int parallel = 2);
     void SaveLayoutConfig(const std::string& layoutModelPath, int executionProvider = 0, int threads = 0);
+    void SaveAsrConfig(const std::string& asrModelPath, const std::string& vadModelPath, int executionProvider = 0, int threads = 0);
+    void SaveSubtitlePrefs(int audioSource, const std::string& srcLang, const std::string& tgtLang,
+                           bool bilingual, int fontSize, int opacity, bool clickThrough);
     void SaveThemeMode(const std::string& themeMode);
     void SaveThemeModeAsync(const std::string& themeMode);
     void SaveUiLanguage(const std::string& uiLanguage);
@@ -91,7 +109,9 @@ public:
     bool Save();
 
 private:
+    std::string ResolveConfigFilePath() const;
     mutable std::mutex m_mutex;
+    std::string m_customConfigPath;
     AppConfig m_config;
     std::future<void> m_asyncSaveFuture;
 };

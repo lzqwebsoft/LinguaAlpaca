@@ -17,10 +17,11 @@ SidebarNav::SidebarNav(wxWindow* parent, wxWindowID id)
     m_items = {
         { 0, "nav.text", TR("nav.text"), SVG::TEXT },
         { 1, "nav.ocr", TR("nav.ocr"), SVG::OCR },
-        { 2, "nav.dict", TR("nav.dict"), SVG::DICTIONARY },
-        { 3, "nav.log", TR("nav.log"), SVG::LOG }
+        { 2, "nav.subtitle", TR("nav.subtitle"), SVG::SUBTITLE },
+        { 3, "nav.dict", TR("nav.dict"), SVG::DICTIONARY },
+        { 4, "nav.log", TR("nav.log"), SVG::LOG }
     };
-    m_bottomItem = { 4, "nav.settings", TR("nav.settings"), SVG::SETTINGS };
+    m_bottomItem = { 5, "nav.settings", TR("nav.settings"), SVG::SETTINGS };
 
     Bind(wxEVT_PAINT, &SidebarNav::OnPaint, this);
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
@@ -81,7 +82,7 @@ int SidebarNav::HitTest(const wxPoint& pt) const {
     int itemBoxHeight = 58_dip;
 
     for (size_t i = 0; i < m_items.size(); ++i) {
-        int itemY = (i <= 2) ? (topOffset + (int)i * itemHeight) : (topOffset + (int)i * itemHeight + 16_dip);
+        int itemY = (i <= 3) ? (topOffset + (int)i * itemHeight) : (topOffset + (int)i * itemHeight + 16_dip);
         if (pt.y >= itemY && pt.y <= itemY + itemBoxHeight) {
             return (int)i;
         }
@@ -89,7 +90,7 @@ int SidebarNav::HitTest(const wxPoint& pt) const {
 
     int bottomY = size.y - 74_dip;
     if (pt.y >= bottomY && pt.y <= bottomY + itemBoxHeight) {
-        return 4;
+        return 5;
     }
 
     return -1;
@@ -162,7 +163,7 @@ void SidebarNav::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     };
 
     auto getItemY = [topOffset, itemHeight](size_t i) -> int {
-        return (i <= 2) ? (topOffset + (int)i * itemHeight) : (topOffset + (int)i * itemHeight + 16_dip);
+        return (i <= 3) ? (topOffset + (int)i * itemHeight) : (topOffset + (int)i * itemHeight + 16_dip);
     };
 
     for (size_t i = 0; i < m_items.size(); ++i) {
@@ -171,14 +172,14 @@ void SidebarNav::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     }
 
     // 绘制居中的横向短分割线 (位于“词典”与“日志”按钮之间)
-    double dividerY = topOffset + 3 * itemHeight + 4.0_dip;
+    double dividerY = topOffset + 4 * itemHeight + 4.0_dip;
     double lineLen = 28.0_dip;
     gc->SetPen(gc->CreatePen(wxPen(palette.cardBorder, 1)));
     gc->StrokeLine((size.x - lineLen) / 2.0, dividerY, (size.x + lineLen) / 2.0, dividerY);
 
     // 底部设置按钮
     int bottomY = size.y - 74_dip;
-    drawItem(m_bottomItem, bottomY, m_selectedIndex == 4, m_hoverIndex == 4);
+    drawItem(m_bottomItem, bottomY, m_selectedIndex == 5, m_hoverIndex == 5);
 }
 
 void SidebarNav::OnLeftDown(wxMouseEvent& event) {

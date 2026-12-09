@@ -10,9 +10,11 @@
 #include "widgets/CustomButton.hpp"
 #include "TextView.hpp"
 #include "OcrView.hpp"
+#include "SubtitleView.hpp"
 #include "DictView.hpp"
 #include "LogView.hpp"
 #include "SettingsView.hpp"
+#include "widgets/SubtitleOverlayFrame.hpp"
 
 namespace LinguaAlpaca::UI {
 
@@ -27,6 +29,15 @@ public:
     void RestoreAndFocus();
     void QuitApplication();
     bool Show(bool show = true) override;
+
+    // 实时字幕悬浮窗与托盘控制接口
+    void SetSubtitleOverlay(SubtitleOverlayFrame* overlay);
+    void ToggleLiveSubtitle();
+    void ToggleSubtitleOverlay();
+    void UnlockSubtitleOverlay();
+    bool IsSubtitleRunning() const;
+    bool IsSubtitleOverlayShown() const;
+    bool IsSubtitleOverlayLocked() const;
 
 private:
     void InitUI();
@@ -68,12 +79,15 @@ private:
 
     TextView* m_textView{nullptr};
     OcrView* m_ocrView{nullptr};
+    SubtitleView* m_subtitleView{nullptr};
     DictView* m_dictView{nullptr};
     LogView* m_logView{nullptr};
     SettingsView* m_settingsView{nullptr};
+    wxWeakRef<SubtitleOverlayFrame> m_subtitleOverlay;
 
     std::optional<ThemeMode> m_textViewTheme;
     std::optional<ThemeMode> m_ocrViewTheme;
+    std::optional<ThemeMode> m_subtitleViewTheme;
     std::optional<ThemeMode> m_dictViewTheme;
     std::optional<ThemeMode> m_logViewTheme;
     std::optional<ThemeMode> m_settingsViewTheme;

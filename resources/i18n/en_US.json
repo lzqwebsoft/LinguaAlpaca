@@ -1,8 +1,8 @@
 {
   "_meta": {
     "code": "en_US",
-    "name": "English",
-    "fallback": "zh_CN"
+    "fallback": "zh_CN",
+    "name": "English"
   },
   "about": {
     "app_name": "LinguaAlpaca",
@@ -86,6 +86,13 @@
   },
   "core": {
     "model": {
+      "asr_failed": "Failed to load SenseVoiceSmall ASR model: {0}",
+      "asr_loaded": "SenseVoiceSmall ONNX ASR model is ready",
+      "asr_loading": "Loading SenseVoiceSmall ASR model...",
+      "asr_missing": "SenseVoiceSmall ASR model is not configured or file not found",
+      "asr_not_ready": "ASR model standby (loads on demand)",
+      "asr_ready": "SenseVoiceSmall ONNX ready",
+      "asr_unconfigured": "ASR model not configured",
       "layout_failed": "Failed to load PP-DocLayout model: {0}",
       "layout_loaded": "PP-DocLayout ONNX model ready",
       "layout_loading": "Loading PP-DocLayout layout analysis model...",
@@ -299,6 +306,7 @@
     "log": "Logs",
     "ocr": "OCR",
     "settings": "Settings",
+    "subtitle": "Subtitles",
     "text": "Text"
   },
   "ocr": {
@@ -441,6 +449,21 @@
       "url_pending": "OpenAI-Compatible API: Assigned on startup",
       "url_unconfigured": "OpenAI-Compatible API: Configure & start first"
     },
+    "asr": {
+      "footer_tip": "Powered natively by ONNX Runtime for SenseVoiceSmall (ZH/EN/JA/KO/YUE ASR) and Silero VAD, 100% offline with low memory usage.",
+      "model_label": "ASR Model",
+      "path_placeholder": "Select SenseVoiceSmall .onnx file or directory (with tokens.json / am.mvn)",
+      "save_btn": "Save Speech Config",
+      "status_loaded": "● Loaded (ONNX Runtime)",
+      "status_missing": "● Model File Not Found",
+      "status_ready_lazy": "● Ready (On-Demand)",
+      "test_btn": "Test Model Load",
+      "title": "Speech Recognition & VAD Model (ASR & Silero VAD ONNX)",
+      "vad_fallback_hint": "Note: Silero VAD not configured — will automatically fall back to RMS energy detection",
+      "vad_label": "VAD Model",
+      "vad_placeholder": "Optional: Select Silero VAD .onnx file or directory (auto RMS fallback if empty)",
+      "vad_ready_hint": "✓ Silero VAD ONNX neural speech endpoint detector found (precise silence segmentation)"
+    },
     "compute_accel": "Acceleration",
     "context": "Context",
     "dict": {
@@ -465,11 +488,13 @@
       "word_count_pill": "{0} words"
     },
     "dlg": {
+      "browse_asr": "Select SenseVoiceSmall ONNX Model File",
       "browse_dict_dir": "Select StarDict Dictionary Folder",
       "browse_layout": "Select PP-DocLayout ONNX Model File",
       "browse_mmproj": "Select mmproj Vision Projector File",
       "browse_ocr": "Select OCR Main Model File",
-      "browse_trans": "Select GGUF Translation Model"
+      "browse_trans": "Select GGUF Translation Model",
+      "browse_vad": "Select Silero VAD ONNX Model File"
     },
     "gpu": {
       "accel": "GPU Acceleration (-ngl 99)",
@@ -506,6 +531,11 @@
     },
     "msg": {
       "api_copied": "{0} API endpoint copied to clipboard:\n{1}",
+      "asr_invalid_path": "Please specify a valid SenseVoiceSmall .onnx file or a directory containing model_quant.onnx and tokens.json!",
+      "asr_saved": "Speech recognition and VAD settings saved and loading!",
+      "asr_saved_missing": "Settings saved. Note: No valid SenseVoiceSmall .onnx model was found at the specified path.",
+      "asr_test_failed": "Failed to load SenseVoiceSmall model:\n{0}",
+      "asr_test_ok": "ASR model test succeeded!\nASR Model: {0}\n{1}",
       "dict_rescanned": "Scan complete: {0} dictionaries loaded!",
       "dict_saved": "Dictionary folder saved and rescanned!",
       "layout_invalid_path": "Please specify a valid PP-DocLayout .onnx model file or directory first!",
@@ -539,7 +569,10 @@
       "trans_started": "Translation service started!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions",
       "trans_stopped": "Translation service stopped.",
       "trans_test_failed": "Translation model test failed: {0}",
-      "trans_test_ok": "Translation model is healthy!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions"
+      "trans_test_ok": "Translation model is healthy!\nPort: {0}\nEndpoint: http://127.0.0.1:{0}/v1/chat/completions",
+      "vad_test_failed": "Silero VAD: Load failed ({0}), will fall back to energy VAD",
+      "vad_test_fallback": "Silero VAD: Not configured (using RMS energy silence detection)",
+      "vad_test_ok": "Silero VAD: Loaded successfully ({0})"
     },
     "ngl_layers": "-ngl Layers",
     "ocr": {
@@ -663,6 +696,103 @@
     "ready": "●  Ready",
     "trans_unconfigured": "●  Translation Model Not Configured"
   },
+  "subtitle": {
+    "audio_source": "Audio Source",
+    "badge": {
+      "asr_loading": "● ASR Loading",
+      "asr_missing": "● ASR Missing",
+      "asr_ready": "● ASR Loaded",
+      "asr_standby": "● ASR Standby",
+      "trans_loading": "● Translator Loading",
+      "trans_missing": "● Translator Missing",
+      "trans_ready": "● Translator Ready",
+      "trans_standby": "● Translator Standby"
+    },
+    "btn": {
+      "copy_all": "Copy All",
+      "export_srt": "Export SRT",
+      "start": "Start Subtitles",
+      "stop": "Stop Listening",
+      "toggle_overlay": "Subtitle Overlay"
+    },
+    "dlg": {
+      "export_srt": "Export SRT Subtitle File"
+    },
+    "draft": {
+      "idle": "Waiting for speech...",
+      "live": "Recognizing: {0}"
+    },
+    "err": {
+      "asr_load_failed": "Failed to load ASR model: {0}",
+      "asr_unconfigured": "SenseVoiceSmall ONNX ASR model is not configured",
+      "manager_uninit": "ModelManager is not initialized"
+    },
+    "file": {
+      "btn_start": "Transcribe",
+      "btn_stop": "Stop",
+      "dlg_title": "Select Audio or Video File to Transcribe",
+      "err_decode": "Failed to decode audio file: {0}",
+      "label": "Audio File",
+      "msg_not_found": "The selected audio file was not found. Please choose a valid file.",
+      "placeholder": "Select or drop an audio/video file (.wav / .mp3 / .m4a / .flac / .mp4)...",
+      "progress_bar_status": "Transcribing {0}% ({1} / {2}) · Segment {3}/{4}",
+      "status_cancelled": "File transcription stopped",
+      "status_decoding": "Decoding audio file to 16kHz mono PCM...",
+      "status_done": "Completed · Extracted {0} subtitle segments (ready to copy or export SRT)",
+      "status_processing": "Transcribing {0} - {1} ...",
+      "status_ready": "Ready · Select or drop an audio/video file for offline transcription & SRT export",
+      "status_segmenting": "Running Voice Activity Detection (VAD) segmentation..."
+    },
+    "history": {
+      "placeholder": "Click 'Start Subtitles' to transcribe and translate system audio or microphone speech in real time...",
+      "title": "Subtitle Transcript"
+    },
+    "msg": {
+      "asr_missing": "SenseVoiceSmall ONNX speech recognition model is not configured yet.\nGo to Settings to configure it now?",
+      "export_empty": "No finalized subtitle transcripts to export yet.",
+      "export_failed": "Could not write subtitle file. Please check directory permissions.",
+      "perm_prompt": "Please enable LinguaAlpaca in macOS System Settings -> Privacy & Security -> Screen & System Audio Recording, then retry.",
+      "title": "Live Subtitles"
+    },
+    "opt": {
+      "bilingual": "Bilingual",
+      "click_through": "Click-Through Lock"
+    },
+    "overlay": {
+      "paused": "Live Subtitles Paused · Hover and click Play to start",
+      "waiting": "Listening for speech..."
+    },
+    "perm": {
+      "missing": "● System Audio Permission Needed",
+      "open_settings": "Grant Access"
+    },
+    "player": {
+      "back_tip": "Rewind 5 seconds",
+      "fwd_tip": "Forward 5 seconds",
+      "label": "Preview",
+      "pause_tip": "Pause playback",
+      "play_tip": "Play audio for proofreading"
+    },
+    "source": {
+      "file": "Audio File",
+      "mic": "Microphone Input",
+      "system": "System Audio Output"
+    },
+    "src_lang": "Source",
+    "status": {
+      "copied": "Copied all subtitle transcripts to clipboard",
+      "exported": "Exported SRT subtitle file successfully",
+      "listening": "Listening for audio...",
+      "loading_asr": "Loading SenseVoiceSmall ASR model, please wait...",
+      "ready": "Ready · Listen to computer audio or microphone for 100% offline bilingual live subtitles",
+      "running_energy": "Listening · SenseVoiceSmall ONNX + Energy VAD",
+      "running_vad": "Listening · SenseVoiceSmall ONNX + Silero VAD",
+      "start_failed": "Failed to start audio capture. Please check system audio permissions or device state.",
+      "stopped": "Stopped"
+    },
+    "tgt_lang": "Target",
+    "title": "Live Subtitles"
+  },
   "text": {
     "btn": {
       "copy_target": "Copy Result",
@@ -700,7 +830,12 @@
   },
   "tray": {
     "exit": "Quit",
-    "show": "Show Main Window"
+    "overlay_hide": "Hide Subtitle Overlay",
+    "overlay_show": "Show Subtitle Overlay",
+    "overlay_unlock": "Unlock Subtitle Click-Through",
+    "show": "Show Main Window",
+    "subtitle_start": "Start Live Subtitles",
+    "subtitle_stop": "Stop Live Subtitles"
   },
   "welcome": {
     "footer": "100% Local Offline Inference · Zero Cloud Data · Privacy First",

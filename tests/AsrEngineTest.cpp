@@ -1,0 +1,405 @@
+#pragma execution_character_set("utf-8")
+#include <catch2/catch.hpp>
+
+#include "core/Config.hpp"
+#include "core/ModelManager.hpp"
+#include "core/audio/AudioFileDecoder.hpp"
+#include "core/audio/AudioPlayerService.hpp"
+#include "core/subtitle/LiveSubtitleService.hpp"
+#include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/SileroVadEngine.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+using namespace LinguaAlpaca;
+
+namespace {
+
+constexpr double kTestPi = 3.14159265358979323846;
+
+std::vector<float> MakeSineWave(int sampleRate, double freqHz, double durationSec, float amplitude) {
+    size_t n = static_cast<size_t>(sampleRate * durationSec);
+    std::vector<float> out(n);
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = amplitude * static_cast<float>(std::sin(2.0 * kTestPi * freqHz * i / sampleRate));
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("SenseVoiceAsrEngine DSP, CMVN, Vocab, and CTC decoding", "[Asr]") {
+    SECTION("ResampleTo16k converts 48kHz to 16kHz accurately") {
+        auto wave48k = MakeSineWave(48000, 440.0, 0.5, 0.8f);
+        auto wave16k = SenseVoiceAsrEngine::ResampleTo16k(wave48k.data(), wave48k.size(), 48000);
+        REQUIRE(wave16k.size() == 8000);
+
+        float maxAmp = 0.0f;
+        for (float v : wave16k) {
+            maxAmp = std::max(maxAmp, std::abs(v));
+        }
+        REQUIRE(maxAmp == Approx(0.8f).margin(0.05f));
+
+        // 16kHz passthrough
+        auto pass = SenseVoiceAsrEngine::ResampleTo16k(wave16k.data(), wave16k.size(), 16000);
+        REQUIRE(pass.size() == wave16k.size());
+    }
+
+    SECTION("ComputeLfrFeatures produces valid 560-dim finite frames with CMVN") {
+        auto pcm = MakeSineWave(16000, 500.0, 1.0, 0.25f);
+        std::vector<float> addShift(560, -1.0f);
+        std::vector<float> rescale(560, 0.5f);
+
+        std::vector<float> feats;
+        int numFrames = 0;
+        REQUIRE(SenseVoiceAsrEngine::ComputeLfrFeatures(pcm.data(), pcm.size(), addShift, rescale, feats, numFrames));
+
+        // 16000 samples -> floor((16000 - 400)/160) + 1 = 98 fbank frames -> ceil(98 / 6) = 17 LFR frames
+        REQUIRE(numFrames == 17);
+        REQUIRE(feats.size() == static_cast<size_t>(numFrames) * 560);
+        for (float v : feats) {
+            REQUIRE(std::isfinite(v));
+        }
+    }
+
+    SECTION("ParseAmMvn parses Kaldi AddShift and Rescale 560-dim vectors") {
+        auto tmpDir = std::filesystem::temp_directory_path() / "lingua_alpaca_asr_test_mvn";
+        std::filesystem::create_directories(tmpDir);
+        auto mvnPath = tmpDir / "am.mvn";
+
+        {
+            std::ofstream ofs(mvnPath);
+            ofs << "<Nnet>\n";
+            ofs << "<Splice> 560 80\n";
+            ofs << "<AddShift> 560 560\n";
+            ofs << "<LearnRateCoef> 0 [ ";
+            for (int i = 0; i < 560; ++i) ofs << (i == 0 ? -5.25f : -1.0f) << " ";
+            ofs << "]\n";
+            ofs << "<Rescale> 560 560\n";
+            ofs << "<LearnRateCoef> 0 [ ";
+            for (int i = 0; i < 560; ++i) ofs << (i == 0 ? 0.25f : 0.5f) << " ";
+            ofs << "]\n";
+            ofs << "</Nnet>\n";
+        }
+
+        std::vector<float> shift, scale;
+        REQUIRE(SenseVoiceAsrEngine::ParseAmMvn(mvnPath.string(), shift, scale));
+        REQUIRE(shift.size() == 560);
+        REQUIRE(scale.size() == 560);
+        REQUIRE(shift[0] == Approx(-5.25f));
+        REQUIRE(shift[559] == Approx(-1.0f));
+        REQUIRE(scale[0] == Approx(0.25f));
+        REQUIRE(scale[559] == Approx(0.5f));
+
+        std::filesystem::remove_all(tmpDir);
+    }
+
+    SECTION("LoadVocab supports both tokens.json and tokens.txt") {
+        auto tmpDir = std::filesystem::temp_directory_path() / "lingua_alpaca_asr_test_vocab";
+        std::filesystem::remove_all(tmpDir);
+        std::filesystem::create_directories(tmpDir);
+
+        {
+            std::ofstream ofs(tmpDir / "tokens.json");
+            ofs << R"(["<blank>", "<|zh|>", "<|en|>", "▁Hello", "▁world", "你好"])";
+        }
+        std::vector<std::string> vocab;
+        REQUIRE(SenseVoiceAsrEngine::LoadVocab(tmpDir.string(), vocab));
+        REQUIRE(vocab.size() == 6);
+        REQUIRE(vocab[3] == "▁Hello");
+        REQUIRE(vocab[5] == "你好");
+
+        // Remove tokens.json and test tokens.txt fallback
+        std::filesystem::remove(tmpDir / "tokens.json");
+        {
+            std::ofstream ofs(tmpDir / "tokens.txt");
+            ofs << "<blank> 0\n<|en|> 1\n▁Test 2\n";
+        }
+        vocab.clear();
+        REQUIRE(SenseVoiceAsrEngine::LoadVocab(tmpDir.string(), vocab));
+        REQUIRE(vocab.size() == 3);
+        REQUIRE(vocab[2] == "▁Test");
+
+        std::filesystem::remove_all(tmpDir);
+    }
+
+    SECTION("DecodeCtcTokens collapses repeats, skips blanks, extracts language and formats text") {
+        std::vector<std::string> vocab = {
+            "<blank>",   // 0
+            "<|en|>",    // 1
+            "<|NEUTRAL|>", // 2
+            "<|Speech|>",  // 3
+            "<|withitn|>", // 4
+            "▁Hello",    // 5
+            "▁world",    // 6
+            "!",         // 7
+            "<|zh|>",    // 8
+            "▁你好",     // 9
+            "▁世界",     // 10
+            "<|nospeech|>" // 11
+        };
+
+        std::string lang;
+        // English CTC sequence with repeats & blanks
+        std::vector<int> enIds = { 1, 2, 3, 4, 0, 5, 5, 0, 6, 0, 7, 7 };
+        std::string enText = SenseVoiceAsrEngine::DecodeCtcTokens(enIds, vocab, lang);
+        REQUIRE(lang == "en");
+        REQUIRE(enText == "Hello world!");
+
+        // Chinese CTC sequence should collapse extra spaces between CJK characters
+        std::vector<int> zhIds = { 8, 2, 3, 4, 9, 0, 10 };
+        std::string zhText = SenseVoiceAsrEngine::DecodeCtcTokens(zhIds, vocab, lang);
+        REQUIRE(lang == "zh");
+        REQUIRE(zhText == "你好世界");
+
+        // nospeech returns empty text
+        std::vector<int> noSpeechIds = { 11, 0, 0 };
+        std::string emptyText = SenseVoiceAsrEngine::DecodeCtcTokens(noSpeechIds, vocab, lang);
+        REQUIRE(lang == "nospeech");
+        REQUIRE(emptyText.empty());
+    }
+
+    SECTION("MapLanguageToId maps SenseVoice language conditions") {
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("auto") == 0);
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("zh") == 3);
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("en") == 4);
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("yue") == 7);
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("ja") == 11);
+        REQUIRE(SenseVoiceAsrEngine::MapLanguageToId("ko") == 12);
+    }
+}
+
+TEST_CASE("SileroVadEngine energy fallback and path resolution", "[Asr][Vad]") {
+    SileroVadEngine vad;
+    REQUIRE_FALSE(vad.IsLoaded());
+
+    SECTION("Silence vs Speech energy separation") {
+        std::vector<float> silence(512, 0.0f);
+        auto speech = MakeSineWave(16000, 300.0, 0.032, 0.12f);
+
+        float silenceRms = SileroVadEngine::ComputeRms(silence.data(), silence.size());
+        float speechRms = SileroVadEngine::ComputeRms(speech.data(), speech.size());
+        REQUIRE(silenceRms < 0.001f);
+        REQUIRE(speechRms > 0.05f);
+
+        float silenceProb = vad.ProcessChunk(silence.data(), silence.size(), 16000);
+        float speechProb = vad.ProcessChunk(speech.data(), speech.size(), 16000);
+        REQUIRE(silenceProb < 0.1f);
+        REQUIRE(speechProb > 0.7f);
+    }
+
+    SECTION("ResolveVadModelPath locates onnx subdirectory automatically") {
+        auto tmpDir = std::filesystem::temp_directory_path() / "lingua_alpaca_vad_resolve_test";
+        std::filesystem::remove_all(tmpDir);
+        std::filesystem::create_directories(tmpDir / "onnx");
+        {
+            std::ofstream ofs(tmpDir / "onnx" / "model.onnx");
+            ofs << "placeholder";
+        }
+
+        std::string resolved = SileroVadEngine::ResolveVadModelPath(tmpDir.string());
+        REQUIRE_FALSE(resolved.empty());
+        REQUIRE(std::filesystem::path(resolved).filename() == "model.onnx");
+
+        std::filesystem::remove_all(tmpDir);
+    }
+}
+
+TEST_CASE("ConfigManager persists ASR, Silero VAD, and subtitle preferences", "[Asr][Config]") {
+    auto tmpCfg = std::filesystem::temp_directory_path() / "lingua_alpaca_asr_config_test.ini";
+    std::error_code ec;
+    std::filesystem::remove(tmpCfg, ec);
+
+    {
+        ConfigManager cfgMgr(tmpCfg.string());
+        cfgMgr.SaveAsrConfig("models/test_sensevoice/model_quant.onnx",
+                             "models/test_silero/onnx/model.onnx",
+                             1, 4);
+        cfgMgr.SaveSubtitlePrefs(1, "en", "zh", false, 22, 90, true);
+    }
+
+    ConfigManager reloaded(tmpCfg.string());
+    AppConfig loaded = reloaded.GetConfig();
+    REQUIRE(loaded.asrModelPath == "models/test_sensevoice/model_quant.onnx");
+    REQUIRE(loaded.vadModelPath == "models/test_silero/onnx/model.onnx");
+    REQUIRE(loaded.asrExecutionProvider == 1);
+    REQUIRE(loaded.asrThreads == 4);
+    REQUIRE(loaded.subtitleAudioSource == 1);
+    REQUIRE(loaded.subtitleSourceLang == "en");
+    REQUIRE(loaded.subtitleTargetLang == "zh");
+    REQUIRE(loaded.subtitleBilingual == false);
+    REQUIRE(loaded.subtitleFontSize == 22);
+    REQUIRE(loaded.subtitleOpacity == 90);
+    REQUIRE(loaded.subtitleClickThrough == true);
+
+    std::filesystem::remove(tmpCfg, ec);
+}
+
+TEST_CASE("LiveSubtitleService offline PCM pipeline and listener lifecycle", "[Asr][Subtitle]") {
+    auto cfgMgr = std::make_shared<ConfigManager>();
+    auto modelMgr = std::make_shared<ModelManager>(cfgMgr);
+    auto service = modelMgr->GetLiveSubtitleService();
+    REQUIRE(service != nullptr);
+    REQUIRE_FALSE(service->IsRunning());
+
+    size_t subId = service->AddSubtitleListener([](const SubtitleSegment&) {});
+    size_t lvlId = service->AddLevelListener([](float) {});
+    size_t stateId = service->AddStateListener([](bool, const std::string&) {});
+    REQUIRE(subId > 0);
+    REQUIRE(lvlId > 0);
+    REQUIRE(stateId > 0);
+
+    // Construct synthetic PCM: 0.3s silence + 1.0s tone + 0.8s silence
+    std::vector<float> pcm(4800, 0.0f);
+    auto tone = MakeSineWave(16000, 350.0, 1.0, 0.15f);
+    pcm.insert(pcm.end(), tone.begin(), tone.end());
+    pcm.insert(pcm.end(), 12800, 0.0f);
+
+    SubtitleSessionOptions opts;
+    opts.enableTranslation = false;
+    auto segs = service->ProcessOfflinePcm(pcm, opts);
+    // Without loaded ASR model on disk, segmentation runs cleanly without crashing and emits 0 segments
+    REQUIRE(segs.empty());
+
+    service->RemoveSubtitleListener(subId);
+    service->RemoveLevelListener(lvlId);
+    service->RemoveStateListener(stateId);
+}
+
+TEST_CASE("LiveSubtitleService punctuation-guided early split and energy valley cut", "[Asr][Subtitle]") {
+    SECTION("Splits English multi-sentence text at sentence boundary") {
+        std::string s = "Defaults to meaning log base 2. So this can sometimes be confusing";
+        size_t pos = LiveSubtitleService::FindSentenceSplitIndex(s);
+        REQUIRE(pos != std::string::npos);
+        REQUIRE(s.substr(0, pos) == "Defaults to meaning log base 2.");
+    }
+
+    SECTION("Splits Chinese multi-sentence text at full-width punctuation") {
+        std::string s = "我们先看第一个例子。接下来讨论第二个问题";
+        size_t pos = LiveSubtitleService::FindSentenceSplitIndex(s);
+        REQUIRE(pos != std::string::npos);
+        REQUIRE(s.substr(0, pos) == "我们先看第一个例子。");
+    }
+
+    SECTION("Does not split on decimals, abbreviations, or trailing-less periods") {
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex("The value is 3.14 and growing") == std::string::npos);
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex("Dr. Smith visited the U.S. yesterday") == std::string::npos);
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex("Hello world.") == std::string::npos);
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex("Build llama.cpp locally now") == std::string::npos);
+    }
+
+    SECTION("Commits up to the last completed sentence when multiple sentences appear") {
+        std::string s = "First sentence. Second sentence! And then third part";
+        size_t pos = LiveSubtitleService::FindSentenceSplitIndex(s);
+        REQUIRE(pos != std::string::npos);
+        REQUIRE(s.substr(0, pos) == "First sentence. Second sentence!");
+    }
+
+    SECTION("FindBestAudioCutPoint snaps into low-energy silence valley") {
+        // 1.0s tone + 0.12s silence (valley at 16000..17920) + 1.0s tone
+        auto part1 = MakeSineWave(16000, 400.0, 1.0, 0.2f);
+        std::vector<float> valley(1920, 0.0f);
+        auto part2 = MakeSineWave(16000, 400.0, 1.0, 0.2f);
+
+        std::vector<float> pcm;
+        pcm.insert(pcm.end(), part1.begin(), part1.end());
+        pcm.insert(pcm.end(), valley.begin(), valley.end());
+        pcm.insert(pcm.end(), part2.begin(), part2.end());
+
+        // Even with slightly off ratio (0.45 -> sample ~15264), it should snap inside [16000, 17920]
+        size_t cut = LiveSubtitleService::FindBestAudioCutPoint(pcm, 0.45);
+        REQUIRE(cut >= 16000);
+        REQUIRE(cut <= 17920);
+    }
+}
+
+TEST_CASE("AudioFileDecoder decodes stereo 48kHz WAV and offline VAD segments speech", "[Asr][AudioFile]") {
+    auto tmpWav = std::filesystem::temp_directory_path() / "lingua_alpaca_test_48k_stereo.wav";
+
+    // Generate a valid 48kHz stereo 16-bit PCM WAV: 0.4s silence + 0.8s 440Hz tone + 0.7s silence + 0.8s 520Hz tone + 0.4s silence
+    constexpr uint32_t kSr = 48000;
+    constexpr uint16_t kCh = 2;
+    auto makeMono = [&](double sec, double freq, float amp) {
+        size_t n = static_cast<size_t>(kSr * sec);
+        std::vector<int16_t> out(n * kCh, 0);
+        for (size_t i = 0; i < n; ++i) {
+            float v = (freq > 0.0) ? (amp * static_cast<float>(std::sin(2.0 * kTestPi * freq * i / kSr))) : 0.0f;
+            int16_t s = static_cast<int16_t>(std::clamp(v, -1.0f, 1.0f) * 32767.0f);
+            out[i * 2] = s;
+            out[i * 2 + 1] = s;
+        }
+        return out;
+    };
+
+    std::vector<int16_t> samples;
+    auto append = [&](const std::vector<int16_t>& v) { samples.insert(samples.end(), v.begin(), v.end()); };
+    append(makeMono(0.4, 0.0, 0.0f));
+    append(makeMono(0.8, 440.0, 0.25f));
+    append(makeMono(0.7, 0.0, 0.0f));
+    append(makeMono(0.8, 520.0, 0.25f));
+    append(makeMono(0.4, 0.0, 0.0f));
+
+    uint32_t dataBytes = static_cast<uint32_t>(samples.size() * sizeof(int16_t));
+    uint32_t riffSize = 36 + dataBytes;
+    uint32_t byteRate = kSr * kCh * 2;
+    uint16_t blockAlign = kCh * 2;
+    uint16_t bitsPerSample = 16;
+    uint16_t pcmFmt = 1;
+    uint32_t fmtSize = 16;
+
+    {
+        std::ofstream ofs(tmpWav, std::ios::binary);
+        ofs.write("RIFF", 4);
+        ofs.write(reinterpret_cast<const char*>(&riffSize), 4);
+        ofs.write("WAVE", 4);
+        ofs.write("fmt ", 4);
+        ofs.write(reinterpret_cast<const char*>(&fmtSize), 4);
+        ofs.write(reinterpret_cast<const char*>(&pcmFmt), 2);
+        ofs.write(reinterpret_cast<const char*>(&kCh), 2);
+        ofs.write(reinterpret_cast<const char*>(&kSr), 4);
+        ofs.write(reinterpret_cast<const char*>(&byteRate), 4);
+        ofs.write(reinterpret_cast<const char*>(&blockAlign), 2);
+        ofs.write(reinterpret_cast<const char*>(&bitsPerSample), 2);
+        ofs.write("data", 4);
+        ofs.write(reinterpret_cast<const char*>(&dataBytes), 4);
+        ofs.write(reinterpret_cast<const char*>(samples.data()), dataBytes);
+    }
+
+    DecodedAudio wavRes = AudioFileDecoder::DecodeWavFallback(tmpWav.string());
+    REQUIRE(wavRes.success);
+    REQUIRE(wavRes.sampleRate == 16000);
+    REQUIRE(wavRes.durationMs == Approx(3100).margin(80));
+
+    DecodedAudio nativeRes = AudioFileDecoder::DecodeTo16kMono(tmpWav.string());
+    REQUIRE(nativeRes.success);
+    REQUIRE(nativeRes.sampleRate == 16000);
+    REQUIRE(nativeRes.durationMs == Approx(3100).margin(80));
+
+    // Offline VAD segmentation should cleanly detect 2 distinct utterances
+    auto segs = LiveSubtitleService::SegmentAudioOffline(nativeRes.pcm16k, nullptr, 0.45f, 500, 14000);
+    REQUIRE(segs.size() == 2);
+    REQUIRE(segs[0].startMs < 500);
+    REQUIRE(segs[0].endMs > 1100);
+    REQUIRE(segs[1].startMs > 1500);
+    REQUIRE(segs[1].endMs > 2500);
+
+    REQUIRE(LiveSubtitleService::FormatMsClock(0) == "00:00:00");
+    REQUIRE(LiveSubtitleService::FormatMsClock(3661000) == "01:01:01");
+
+    // Verify native AudioPlayerService loads the same WAV and reports accurate duration
+    AudioPlayerService player;
+    REQUIRE(player.LoadFile(tmpWav.string()));
+    REQUIRE(player.IsLoaded());
+    REQUIRE_FALSE(player.IsPlaying());
+    REQUIRE(player.GetDurationMs() == Approx(3100).margin(100));
+    player.SeekMs(1500);
+    player.Stop();
+    player.Unload();
+    REQUIRE_FALSE(player.IsLoaded());
+
+    std::error_code ec;
+    std::filesystem::remove(tmpWav, ec);
+}

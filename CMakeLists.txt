@@ -155,6 +155,8 @@ set(ENGINE_SOURCES
     src/engine/IAsrEngine.hpp
     src/engine/SenseVoiceAsrEngine.hpp
     src/engine/SenseVoiceAsrEngine.cpp
+    src/engine/CohereAsrEngine.hpp
+    src/engine/CohereAsrEngine.cpp
     src/engine/SileroVadEngine.hpp
     src/engine/SileroVadEngine.cpp
 )
@@ -350,6 +352,7 @@ elseif(APPLE)
         src/core/WinTtsHelper.cpp
         src/core/PlatformHelper.cpp
         src/core/audio/AudioCaptureService.cpp
+        src/core/audio/AudioFileDecoder.cpp
         src/core/audio/AudioPlayerService.cpp
         PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
     )

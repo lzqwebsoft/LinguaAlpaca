@@ -92,6 +92,26 @@ struct Asr {
     }
 };
 
+struct CohereAsr {
+    static constexpr const char* kShortName        = "Cohere Transcribe 2.0 Nano";
+    static constexpr const char* kDisplayName      = "Cohere-Transcribe-2.0-Nano-ONNX";
+    static constexpr const char* kLinkLabel        = "Cohere Transcribe 2.0 Nano ONNX (HuggingFace)";
+    static constexpr const char* kDownloadUrl      = "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX";
+    static constexpr const char* kDefaultModelPath = "models/cohere-transcribe-2.0-nano-ONNX";
+
+    static const std::vector<std::string>& DefaultCandidatePaths() {
+        static const std::vector<std::string> kPaths = {
+            "models/cohere-transcribe-2.0-nano-ONNX",
+            "models/cohere-transcribe-2.0-nano-onnx"
+        };
+        return kPaths;
+    }
+};
+
+inline const char* ActiveAsrShortName(int asrEngineType) {
+    return (asrEngineType == 1) ? CohereAsr::kShortName : Asr::kShortName;
+}
+
 struct Vad {
     static constexpr const char* kShortName        = "Silero VAD";
     static constexpr const char* kDisplayName      = "Silero VAD ONNX";

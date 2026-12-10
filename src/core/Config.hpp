@@ -56,7 +56,9 @@ struct AppConfig {
     std::string dictDirPath;
 
     // 语音识别 (ASR) 与 VAD 模型配置
+    int asrEngineType{0}; // 0: SenseVoiceSmall (ONNX), 1: Cohere Transcribe 2.0 Nano (ONNX)
     std::string asrModelPath{ModelPresets::Asr::kDefaultModelPath};
+    std::string cohereAsrModelPath{ModelPresets::CohereAsr::kDefaultModelPath};
     std::string vadModelPath{ModelPresets::Vad::kDefaultModelPath};
     int asrExecutionProvider{0}; // 0: CPU 模式, 1: 硬件加速 (DirectML / CoreML)
     int asrThreads{0};           // ASR 计算线程数 (0 为自动)
@@ -93,7 +95,9 @@ public:
     void SaveModelConfig(const std::string& path, int gpuLayers, int port = 0, int ctxSize = 4096, int threads = 0, int parallel = 1);
     void SaveOcrConfig(const std::string& ocrModelPath, const std::string& ocrMmprojPath, int ocrGpuLayers = 0, int port = 0, int ctxSize = 4096, int threads = 0, bool ocrMmprojOffload = false, int parallel = 2);
     void SaveLayoutConfig(const std::string& layoutModelPath, int executionProvider = 0, int threads = 0);
-    void SaveAsrConfig(const std::string& asrModelPath, const std::string& vadModelPath, int executionProvider = 0, int threads = 0);
+    void SaveAsrConfig(const std::string& asrModelPath, const std::string& vadModelPath,
+                       int executionProvider = 0, int threads = 0,
+                       int engineType = -1, const std::string* cohereModelPath = nullptr);
     void SaveSubtitlePrefs(int audioSource, const std::string& srcLang, const std::string& tgtLang,
                            bool bilingual, int fontSize, int opacity, bool clickThrough);
     void SaveThemeMode(const std::string& themeMode);

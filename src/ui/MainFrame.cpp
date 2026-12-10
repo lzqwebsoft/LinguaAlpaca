@@ -447,6 +447,14 @@ namespace LinguaAlpaca::UI {
                     m_subtitleView->SyncClickThroughState(clickThrough);
                 }
             });
+            m_subtitleOverlay->SetVisibilityChangedCallback([this](bool visible) {
+                if (m_subtitleView) {
+                    m_subtitleView->SyncOverlayVisibility(visible);
+                }
+            });
+            if (m_subtitleView) {
+                m_subtitleView->SyncOverlayVisibility(m_subtitleOverlay->IsShown());
+            }
         }
     }
 

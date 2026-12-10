@@ -5,6 +5,7 @@
 #include "core/Downloader.hpp"
 #include "engine/DocLayoutEngine.hpp"
 #include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/CohereAsrEngine.hpp"
 #include "engine/SileroVadEngine.hpp"
 #include "theme/IconManager.hpp"
 #include "theme/Theme.hpp"
@@ -713,7 +714,24 @@ void SettingsView::InitUI() {
     asrTitleSizer->Add(m_asrStatusBadge, 0, wxALIGN_CENTER_VERTICAL);
     asrCardSizer->Add(asrTitleSizer, 0, wxEXPAND | wxALL, 16_dip);
 
-    // 行 1: SenseVoiceSmall ONNX 模型文件/目录选择
+    // 行 0: 语音识别引擎显式下拉切换 (SenseVoiceSmall / Cohere Transcribe 2.0 Nano)
+    wxBoxSizer* asrEngineSizer = new wxBoxSizer(wxHORIZONTAL);
+    m_asrEngineLabel = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.engine_label"), wxDefaultPosition, dip(90, -1));
+    m_asrEngineLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_asrEngineLabel->SetForegroundColour(palette.textPrimary);
+
+    wxArrayString asrEngineChoices;
+    asrEngineChoices.Add(TR("settings.asr.engine_sensevoice"));
+    asrEngineChoices.Add(TR("settings.asr.engine_cohere"));
+    m_asrEngineChoice = new CustomChoice(m_asrCard, wxID_ANY, wxDefaultPosition, dip(-1, 38), asrEngineChoices);
+    m_asrEngineChoice->SetSelection(0);
+
+    asrEngineSizer->Add(m_asrEngineLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
+    asrEngineSizer->Add(m_asrEngineChoice, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
+    asrEngineSizer->AddSpacer(96_dip + 16_dip);
+    asrCardSizer->Add(asrEngineSizer, 0, wxEXPAND | wxBOTTOM, 10_dip);
+
+    // 行 1: 语音模型文件/目录选择
     wxBoxSizer* asrPathSizer = new wxBoxSizer(wxHORIZONTAL);
     m_asrPathLabel = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.model_label"), wxDefaultPosition, dip(90, -1));
     m_asrPathLabel->SetFont(ThemeFont::GetFont(FontRole::Control));
@@ -730,7 +748,13 @@ void SettingsView::InitUI() {
     asrPathSizer->Add(m_asrPathLabel, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 16_dip);
     asrPathSizer->Add(m_asrPathCtrl, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8_dip);
     asrPathSizer->Add(m_asrBrowseBtn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 16_dip);
-    asrCardSizer->Add(asrPathSizer, 0, wxEXPAND | wxBOTTOM, 10_dip);
+    asrCardSizer->Add(asrPathSizer, 0, wxEXPAND | wxBOTTOM, 6_dip);
+
+    // 模型目录所需分词与配置文件提示行
+    m_asrFilesHintText = new wxStaticText(m_asrCard, wxID_ANY, TR("settings.asr.sensevoice_files_hint"));
+    m_asrFilesHintText->SetFont(ThemeFont::GetFont(FontRole::Caption));
+    m_asrFilesHintText->SetForegroundColour(palette.textSecondary);
+    asrCardSizer->Add(m_asrFilesHintText, 0, wxLEFT | wxRIGHT | wxBOTTOM, 10_dip);
 
     // 行 2: Silero VAD ONNX 模型路径选择 (独立设置位置)
     wxBoxSizer* vadPathSizer = new wxBoxSizer(wxHORIZONTAL);
@@ -815,6 +839,18 @@ void SettingsView::InitUI() {
     m_asrModelLink->SetNormalColour(palette.accentPrimary);
     m_asrModelLink->SetHoverColour(palette.accentHover);
 
+    wxStaticText* asrLinkSep1 = new wxStaticText(m_asrFooterPanel, wxID_ANY, L"  |  ");
+    asrLinkSep1->SetFont(ThemeFont::GetFont(FontRole::Control));
+    asrLinkSep1->SetForegroundColour(palette.textSecondary);
+    m_theme.BindText(TextRole::Secondary, asrLinkSep1);
+
+    m_cohereModelLink = new wxHyperlinkCtrl(m_asrFooterPanel, wxID_ANY,
+                                            wxString::FromUTF8(ModelPresets::CohereAsr::kLinkLabel),
+                                            wxString::FromUTF8(ModelPresets::CohereAsr::kDownloadUrl));
+    m_cohereModelLink->SetFont(ThemeFont::GetFont(FontRole::Control));
+    m_cohereModelLink->SetNormalColour(palette.accentPrimary);
+    m_cohereModelLink->SetHoverColour(palette.accentHover);
+
     wxStaticText* asrLinkMidSep = new wxStaticText(m_asrFooterPanel, wxID_ANY, L"  |  ");
     asrLinkMidSep->SetFont(ThemeFont::GetFont(FontRole::Control));
     asrLinkMidSep->SetForegroundColour(palette.textSecondary);
@@ -829,6 +865,8 @@ void SettingsView::InitUI() {
 
     asrFooterLinksRow->AddSpacer(21_dip);
     asrFooterLinksRow->Add(m_asrModelLink, 0, wxALIGN_CENTER_VERTICAL);
+    asrFooterLinksRow->Add(asrLinkSep1, 0, wxALIGN_CENTER_VERTICAL);
+    asrFooterLinksRow->Add(m_cohereModelLink, 0, wxALIGN_CENTER_VERTICAL);
     asrFooterLinksRow->Add(asrLinkMidSep, 0, wxALIGN_CENTER_VERTICAL);
     asrFooterLinksRow->Add(m_vadModelLink, 0, wxALIGN_CENTER_VERTICAL);
 
@@ -1198,15 +1236,15 @@ void SettingsView::InitUI() {
                      m_ocrTitleText, m_ocrMainLabel, m_ocrMmprojLabel,
                      m_ocrGpuLabel, m_ocrNglLabel, m_ocrPortLabel, m_ocrCtxLabel,
                      m_layoutTitleText, m_layoutPathLabel, m_layoutProviderLabel,
-                     m_asrTitleText, m_asrPathLabel, m_vadPathLabel, m_asrProviderLabel,
+                     m_asrTitleText, m_asrEngineLabel, m_asrPathLabel, m_vadPathLabel, m_asrProviderLabel,
                      m_selectionTitleText, m_modifierKeyLabel,
                      m_dictTitleText, m_dictDirLabel,
                      m_logTitleText, m_prefTitle, m_uiLangLabel, m_aboutTitleText);
     m_theme.BindText(TextRole::Secondary,
                      m_subTitleText, m_modelParallelHint, m_ocrFooterText, m_layoutFooterText,
-                     m_asrFooterText, m_vadStatusHintText,
+                     m_asrFooterText, m_asrFilesHintText, m_vadStatusHintText,
                      m_dictListTitleText, m_logPathInfoText, m_uiLangDescText, m_aboutDescText);
-    m_theme.BindLink(m_transModelLink, m_ocrModelLink, m_layoutModelLink, m_asrModelLink, m_vadModelLink, m_dictDownloadLink);
+    m_theme.BindLink(m_transModelLink, m_ocrModelLink, m_layoutModelLink, m_asrModelLink, m_cohereModelLink, m_vadModelLink, m_dictDownloadLink);
     m_theme.BindNative(m_selectionModeRadio, m_themeRadioBox);
 
     // 声明式多语言热切换绑定
@@ -1303,8 +1341,19 @@ void SettingsView::InitUI() {
     m_i18n.BindLabel(m_layoutFooterText, "settings.layout.footer_tip");
 
     m_i18n.BindLabel(m_asrTitleText, "settings.asr.title");
+    m_i18n.BindLabel(m_asrEngineLabel, "settings.asr.engine_label");
+    m_i18n.BindCustom(m_asrEngineChoice, [this](CustomChoice* c) {
+        int sel = c->GetSelection();
+        wxArrayString items;
+        items.Add(TR("settings.asr.engine_sensevoice"));
+        items.Add(TR("settings.asr.engine_cohere"));
+        c->SetItems(items);
+        if (sel >= 0 && sel < static_cast<int>(items.GetCount())) {
+            c->SetSelection(sel);
+        }
+        SyncAsrEngineUi();
+    });
     m_i18n.BindLabel(m_asrPathLabel, "settings.asr.model_label");
-    m_i18n.BindHint(m_asrPathCtrl, "settings.asr.path_placeholder");
     m_i18n.BindLabel(m_asrBrowseBtn, "common.browse");
     m_i18n.BindLabel(m_vadPathLabel, "settings.asr.vad_label");
     m_i18n.BindHint(m_vadPathCtrl, "settings.asr.vad_placeholder");
@@ -1452,8 +1501,14 @@ void SettingsView::InitUI() {
             m_layoutProviderChoice->SetSelection(cfg.layoutExecutionProvider);
 
         // 语音识别 (ASR) 与 Silero VAD 参数回显
+        m_selectedAsrEngine = (cfg.asrEngineType == 1) ? 1 : 0;
+        m_cachedSenseVoicePath = wxString::FromUTF8(cfg.asrModelPath);
+        m_cachedCoherePath = wxString::FromUTF8(cfg.cohereAsrModelPath);
+        if (m_asrEngineChoice)
+            m_asrEngineChoice->SetSelection(m_selectedAsrEngine);
         if (m_asrPathCtrl)
-            m_asrPathCtrl->SetValue(wxString::FromUTF8(cfg.asrModelPath));
+            m_asrPathCtrl->SetValue(m_selectedAsrEngine == 1 ? m_cachedCoherePath : m_cachedSenseVoicePath);
+        SyncAsrEngineUi();
         if (m_vadPathCtrl)
             m_vadPathCtrl->SetValue(wxString::FromUTF8(cfg.vadModelPath));
         if (m_asrProviderChoice)
@@ -1493,6 +1548,7 @@ void SettingsView::InitUI() {
     m_layoutTestBtn->Bind(wxEVT_BUTTON, &SettingsView::OnTestLayoutModel, this);
 
     // 事件绑定 - 语音识别 (ASR) 与 VAD 模型 Group
+    m_asrEngineChoice->Bind(wxEVT_CHOICE, &SettingsView::OnAsrEngineChanged, this);
     m_asrBrowseBtn->Bind(wxEVT_BUTTON, &SettingsView::OnBrowseAsrModel, this);
     m_vadBrowseBtn->Bind(wxEVT_BUTTON, &SettingsView::OnBrowseVadModel, this);
     m_asrSaveBtn->Bind(wxEVT_BUTTON, &SettingsView::OnSaveAsrConfig, this);
@@ -2067,19 +2123,61 @@ void SettingsView::OnTestLayoutModel(wxCommandEvent& WXUNUSED(event)) {
     }
 }
 
+void SettingsView::SyncAsrEngineUi() {
+    bool isCohere = (m_selectedAsrEngine == 1);
+    if (m_asrPathCtrl) {
+        m_asrPathCtrl->SetHint(isCohere ? TR("settings.asr.cohere_path_placeholder")
+                                        : TR("settings.asr.path_placeholder"));
+    }
+    if (m_asrFilesHintText) {
+        m_asrFilesHintText->SetLabel(isCohere ? TR("settings.asr.cohere_files_hint")
+                                              : TR("settings.asr.sensevoice_files_hint"));
+    }
+}
+
+void SettingsView::OnAsrEngineChanged(wxCommandEvent& WXUNUSED(event)) {
+    int newEngine = (m_asrEngineChoice && m_asrEngineChoice->GetSelection() == 1) ? 1 : 0;
+    if (newEngine == m_selectedAsrEngine) return;
+
+    // 切换前缓存当前输入框路径，避免覆盖另一引擎的配置路径
+    if (m_asrPathCtrl) {
+        if (m_selectedAsrEngine == 1) {
+            m_cachedCoherePath = m_asrPathCtrl->GetValue();
+        } else {
+            m_cachedSenseVoicePath = m_asrPathCtrl->GetValue();
+        }
+    }
+
+    m_selectedAsrEngine = newEngine;
+    if (m_asrPathCtrl) {
+        m_asrPathCtrl->SetValue(m_selectedAsrEngine == 1 ? m_cachedCoherePath : m_cachedSenseVoicePath);
+    }
+    SyncAsrEngineUi();
+    m_lastAsrPath.clear();
+    UpdateAsrStatus();
+}
+
 void SettingsView::UpdateAsrStatus() {
     if (!m_asrStatusBadge || !m_modelManager)
         return;
 
     auto info = m_modelManager->GetHealthStatus(TargetModelType::Asr);
+    int engineType = (m_asrEngineChoice && m_asrEngineChoice->GetSelection() == 1) ? 1 : 0;
     wxString curAsrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue() : L"";
     wxString curVadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue() : L"";
+    wxString cacheKey = wxString::Format(L"%d|%s", engineType, curAsrPath);
 
-    bool pathChanged = (curAsrPath != m_lastAsrPath || curVadPath != m_lastVadPath);
+    bool pathChanged = (cacheKey != m_lastAsrPath || curVadPath != m_lastVadPath);
     if (pathChanged) {
-        m_lastAsrPath = curAsrPath;
+        m_lastAsrPath = cacheKey;
         m_lastVadPath = curVadPath;
-        m_lastAsrFileExists = !SenseVoiceAsrEngine::ResolveModelPath(curAsrPath.ToUTF8().data()).empty();
+        if (engineType == 1) {
+            CohereAsrEngine::ResolvedModelFiles files;
+            std::string err;
+            m_lastAsrFileExists = CohereAsrEngine::ResolveModelFiles(curAsrPath.ToUTF8().data(), files, err);
+        } else {
+            m_lastAsrFileExists = !SenseVoiceAsrEngine::ResolveModelPath(curAsrPath.ToUTF8().data()).empty();
+        }
         m_lastVadFileExists = !SileroVadEngine::ResolveVadModelPath(curVadPath.ToUTF8().data()).empty();
     }
 
@@ -2088,8 +2186,9 @@ void SettingsView::UpdateAsrStatus() {
     }
     m_lastAsrState = info.state;
 
+    int savedEngineType = m_configManager ? m_configManager->GetConfig().asrEngineType : 0;
     auto palette = ThemeColors::GetCurrentPalette();
-    if (info.state == ServerHealthState::Ready) {
+    if (info.state == ServerHealthState::Ready && engineType == savedEngineType) {
         m_asrStatusBadge->SetStatus(ServerHealthState::Ready, TR("settings.asr.status_loaded"));
     } else if (info.state == ServerHealthState::Loading) {
         m_asrStatusBadge->SetStatus(ServerHealthState::Loading, TR("settings.status.loading"));
@@ -2111,6 +2210,22 @@ void SettingsView::UpdateAsrStatus() {
 }
 
 void SettingsView::OnBrowseAsrModel(wxCommandEvent& WXUNUSED(event)) {
+    bool isCohere = (m_asrEngineChoice && m_asrEngineChoice->GetSelection() == 1);
+    if (isCohere) {
+        wxString curVal = m_asrPathCtrl ? m_asrPathCtrl->GetValue() : L"";
+        wxDirDialog dirDialog(this, TR("settings.dlg.browse_asr"), curVal,
+                              wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+        if (dirDialog.ShowModal() == wxID_OK) {
+            wxString path = dirDialog.GetPath();
+            if (m_asrPathCtrl)
+                m_asrPathCtrl->SetValue(path);
+            m_cachedCoherePath = path;
+            m_lastAsrPath.clear();
+            UpdateAsrStatus();
+        }
+        return;
+    }
+
     wxFileDialog openFileDialog(this, TR("settings.dlg.browse_asr"), "", "",
                                 "ONNX Model Files (*.onnx)|*.onnx|All Files (*.*)|*.*",
                                 wxFD_OPEN | wxFD_FILE_MUST_EXIST);
@@ -2119,6 +2234,7 @@ void SettingsView::OnBrowseAsrModel(wxCommandEvent& WXUNUSED(event)) {
         wxString path = openFileDialog.GetPath();
         if (m_asrPathCtrl)
             m_asrPathCtrl->SetValue(path);
+        m_cachedSenseVoicePath = path;
         m_lastAsrPath.clear();
         UpdateAsrStatus();
     }
@@ -2139,20 +2255,39 @@ void SettingsView::OnBrowseVadModel(wxCommandEvent& WXUNUSED(event)) {
 }
 
 void SettingsView::OnSaveAsrConfig(wxCommandEvent& WXUNUSED(event)) {
-    wxString asrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue().Trim(true).Trim(false) : L"";
+    int engineType = (m_asrEngineChoice && m_asrEngineChoice->GetSelection() == 1) ? 1 : 0;
+    wxString curPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue().Trim(true).Trim(false) : L"";
     wxString vadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue().Trim(true).Trim(false) : L"";
     int provider = m_asrProviderChoice ? m_asrProviderChoice->GetSelection() : 0;
 
+    if (engineType == 1) {
+        m_cachedCoherePath = curPath;
+    } else {
+        m_cachedSenseVoicePath = curPath;
+    }
+
+    std::string svPathUtf8 = m_cachedSenseVoicePath.ToUTF8().data();
+    std::string coherePathUtf8 = m_cachedCoherePath.ToUTF8().data();
+
     if (m_configManager) {
-        m_configManager->SaveAsrConfig(asrPath.ToUTF8().data(), vadPath.ToUTF8().data(), provider, 0);
+        m_configManager->SaveAsrConfig(svPathUtf8, vadPath.ToUTF8().data(), provider, 0,
+                                       engineType, &coherePathUtf8);
     }
 
     m_lastAsrPath.clear();
     m_lastVadPath.clear();
     UpdateAsrStatus();
 
-    std::string resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(asrPath.ToUTF8().data());
-    if (!resolvedAsr.empty()) {
+    bool resolvedOk = false;
+    std::string resolveErr;
+    if (engineType == 1) {
+        CohereAsrEngine::ResolvedModelFiles files;
+        resolvedOk = CohereAsrEngine::ResolveModelFiles(coherePathUtf8, files, resolveErr);
+    } else {
+        resolvedOk = !SenseVoiceAsrEngine::ResolveModelPath(svPathUtf8).empty();
+    }
+
+    if (resolvedOk) {
         if (m_modelManager) {
             m_modelManager->EnsureModelAsync(TargetModelType::Asr, nullptr,
                 BindUi([this](bool, const ServerStatusInfo&) {
@@ -2161,30 +2296,57 @@ void SettingsView::OnSaveAsrConfig(wxCommandEvent& WXUNUSED(event)) {
                 }));
         }
         wxMessageBox(TR("settings.msg.asr_saved"), TR("settings.msg.title"), wxOK | wxICON_INFORMATION, this);
+    } else if (!resolveErr.empty()) {
+        wxMessageBox(wxString::FromUTF8(resolveErr), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
     } else {
         wxMessageBox(TR("settings.msg.asr_saved_missing"), TR("settings.msg.title"), wxOK | wxICON_WARNING, this);
     }
 }
 
 void SettingsView::OnTestAsrModel(wxCommandEvent& WXUNUSED(event)) {
+    int engineType = (m_asrEngineChoice && m_asrEngineChoice->GetSelection() == 1) ? 1 : 0;
     wxString asrPath = m_asrPathCtrl ? m_asrPathCtrl->GetValue().Trim(true).Trim(false) : L"";
     wxString vadPath = m_vadPathCtrl ? m_vadPathCtrl->GetValue().Trim(true).Trim(false) : L"";
-    std::string resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(asrPath.ToUTF8().data());
-    if (resolvedAsr.empty()) {
-        wxMessageBox(TR("settings.msg.asr_invalid_path"), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
-        return;
+    int provider = m_asrProviderChoice ? m_asrProviderChoice->GetSelection() : 0;
+
+    std::string rawAsrPath = asrPath.ToUTF8().data();
+    std::string resolvedAsr;
+    std::string resolveErr;
+    CohereAsrEngine::ResolvedModelFiles cohereFiles;
+    if (engineType == 1) {
+        if (!CohereAsrEngine::ResolveModelFiles(rawAsrPath, cohereFiles, resolveErr)) {
+            wxMessageBox(wxString::FromUTF8(resolveErr), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
+            return;
+        }
+        resolvedAsr = cohereFiles.rootDir;
+    } else {
+        resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(rawAsrPath);
+        if (resolvedAsr.empty()) {
+            wxMessageBox(TR("settings.msg.asr_invalid_path"), TR("settings.msg.test_failed_title"), wxOK | wxICON_WARNING, this);
+            return;
+        }
     }
 
-    int provider = m_asrProviderChoice ? m_asrProviderChoice->GetSelection() : 0;
     AsrConfig cfg;
-    cfg.modelPath = resolvedAsr;
+    // Cohere 传入原始输入路径以保留用户显式指定的量化后缀（否则自动按 q4 → fp32 → q4f16 匹配）
+    cfg.modelPath = (engineType == 1) ? rawAsrPath : resolvedAsr;
     cfg.executionProvider = provider;
     cfg.threads = 4;
 
-    SenseVoiceAsrEngine testAsr;
-    bool asrOk = testAsr.Initialize(cfg);
+    bool asrOk = false;
+    std::string errMsg;
+    if (engineType == 1) {
+        CohereAsrEngine testCohere;
+        asrOk = testCohere.Initialize(cfg);
+        errMsg = testCohere.GetLastError();
+    } else {
+        SenseVoiceAsrEngine testSv;
+        asrOk = testSv.Initialize(cfg);
+        errMsg = testSv.GetLastError();
+    }
+
     if (!asrOk) {
-        wxMessageBox(TR_FMT("settings.msg.asr_test_failed", testAsr.GetLastError()),
+        wxMessageBox(TR_FMT("settings.msg.asr_test_failed", errMsg),
                      TR("settings.msg.test_failed_title"), wxOK | wxICON_ERROR, this);
         return;
     }
@@ -2205,8 +2367,17 @@ void SettingsView::OnTestAsrModel(wxCommandEvent& WXUNUSED(event)) {
     m_lastAsrPath.clear();
     UpdateAsrStatus();
 
-    wxMessageBox(TR_FMT("settings.msg.asr_test_ok", resolvedAsr, vadSummary),
-                 TR("settings.msg.test_ok_title"), wxOK | wxICON_INFORMATION, this);
+    if (engineType == 1) {
+        wxString encName = wxFileName(wxString::FromUTF8(cohereFiles.encoderPath)).GetFullName();
+        wxString decName = wxFileName(wxString::FromUTF8(cohereFiles.decoderPath)).GetFullName();
+        std::string variantLabel = cohereFiles.variant.empty() ? "fp32" : cohereFiles.variant;
+        wxMessageBox(TR_FMT("settings.msg.cohere_test_ok",
+                            variantLabel, encName, decName, cohereFiles.rootDir, vadSummary),
+                     TR("settings.msg.test_ok_title"), wxOK | wxICON_INFORMATION, this);
+    } else {
+        wxMessageBox(TR_FMT("settings.msg.asr_test_ok", resolvedAsr, vadSummary),
+                     TR("settings.msg.test_ok_title"), wxOK | wxICON_INFORMATION, this);
+    }
 }
 
 void SettingsView::UpdateTheme() {

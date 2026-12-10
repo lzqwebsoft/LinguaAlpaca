@@ -41,6 +41,7 @@ add_executable(unit_tests
     ${CMAKE_SOURCE_DIR}/src/engine/LlamaCppTranslationEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/DocLayoutEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/SenseVoiceAsrEngine.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/CohereAsrEngine.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/SileroVadEngine.cpp
 )
 
@@ -95,6 +96,7 @@ elseif(APPLE)
     set_source_files_properties(
         ${CMAKE_SOURCE_DIR}/src/core/WinTtsHelper.cpp
         ${CMAKE_SOURCE_DIR}/src/core/audio/AudioCaptureService.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/audio/AudioFileDecoder.cpp
         ${CMAKE_SOURCE_DIR}/src/core/audio/AudioPlayerService.cpp
         PROPERTIES COMPILE_FLAGS "-x objective-c++ -fobjc-arc"
     )

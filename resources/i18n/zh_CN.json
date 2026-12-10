@@ -86,12 +86,12 @@
   },
   "core": {
     "model": {
-      "asr_failed": "SenseVoiceSmall 语音识别模型加载失败: {0}",
-      "asr_loaded": "SenseVoiceSmall ONNX 语音识别模型已就绪",
-      "asr_loading": "正在加载 SenseVoiceSmall 语音识别模型...",
-      "asr_missing": "SenseVoiceSmall 语音识别模型未配置或文件不存在",
+      "asr_failed": "{0} 语音识别模型加载失败: {1}",
+      "asr_loaded": "{0} ONNX 语音识别模型已就绪",
+      "asr_loading": "正在加载 {0} 语音识别模型...",
+      "asr_missing": "{0} 语音识别模型未配置或文件不存在",
       "asr_not_ready": "语音识别模型待机（按需加载）",
-      "asr_ready": "SenseVoiceSmall ONNX 模型就绪",
+      "asr_ready": "{0} ONNX 模型就绪",
       "asr_unconfigured": "语音识别模型未配置",
       "layout_failed": "PP-DocLayout 模型加载失败: {0}",
       "layout_loaded": "PP-DocLayout ONNX 模型已成功就绪",
@@ -450,10 +450,16 @@
       "url_unconfigured": "OpenAI 兼容接口: 待配置并启动后分配"
     },
     "asr": {
-      "footer_tip": "说明: 采用 ONNX Runtime 原生驱动 SenseVoiceSmall (中/英/日/韩/粤语音识别) 与 Silero VAD 端点检测，全离线低内存运行。",
+      "cohere_files_hint": "提示：选择 Cohere 模型根目录（需包含 onnx/ 编解码器权重，以及 tokenizer.json、config.json、preprocessor_config.json）",
+      "cohere_path_placeholder": "选择 Cohere Transcribe 2.0 Nano 模型目录 (含 onnx/、tokenizer.json、config.json)",
+      "engine_cohere": "Cohere Transcribe 2.0 Nano (ONNX · 14语种高精度)",
+      "engine_label": "识别引擎",
+      "engine_sensevoice": "SenseVoiceSmall (ONNX · 极速实时)",
+      "footer_tip": "说明: 采用 ONNX Runtime 原生驱动语音识别引擎 (SenseVoiceSmall / Cohere Transcribe 2.0 Nano) 与 Silero VAD 端点检测，全离线低内存运行。",
       "model_label": "语音模型",
       "path_placeholder": "选择 SenseVoiceSmall .onnx 文件或模型目录 (含 tokens.json / am.mvn)",
       "save_btn": "保存语音配置",
+      "sensevoice_files_hint": "提示：选择 SenseVoiceSmall .onnx 文件或所在目录（需同目录包含 tokens.json / am.mvn）",
       "status_loaded": "● 已加载 (ONNX 运行时)",
       "status_missing": "● 模型文件未找到",
       "status_ready_lazy": "● 模型就绪 (按需加载)",
@@ -536,6 +542,7 @@
       "asr_saved_missing": "配置已保存。提示：当前指定的 SenseVoiceSmall 模型路径尚未找到有效 .onnx 文件。",
       "asr_test_failed": "SenseVoiceSmall 模型加载失败:\n{0}",
       "asr_test_ok": "语音识别模型测试成功！\nASR 模型: {0}\n{1}",
+      "cohere_test_ok": "Cohere Transcribe 2.0 Nano 模型测试成功！\n当前使用版本: {0}（默认匹配优先级: q4 → fp32 → q4f16）\n编码器: {1}\n解码器: {2}\n模型目录: {3}\n{4}",
       "dict_rescanned": "扫描完成，已加载 {0} 本词典！",
       "dict_saved": "词典目录设置已保存并重新扫描！",
       "layout_invalid_path": "请先指定有效的 PP-DocLayout .onnx 模型文件或所在目录路径！",
@@ -711,6 +718,8 @@
     "btn": {
       "copy_all": "复制全部",
       "export_srt": "导出 SRT",
+      "hide_overlay": "隐藏悬浮字幕",
+      "show_overlay": "显示悬浮字幕",
       "start": "开始实时字幕",
       "stop": "停止监听",
       "toggle_overlay": "悬浮字幕窗口"
@@ -732,12 +741,12 @@
       "btn_stop": "停止转写",
       "dlg_title": "选择要提取文本的音频或视频文件",
       "err_decode": "音频解码失败: {0}",
-      "label": "音频文件",
-      "msg_not_found": "指定的音频文件不存在，请重新选择有效文件。",
-      "placeholder": "选择或拖入本地音视频文件 (.wav / .mp3 / .m4a / .flac / .mp4)...",
+      "label": "音视频文件",
+      "msg_not_found": "指定的音视频文件不存在，请重新选择有效文件。",
+      "placeholder": "选择或拖入本地音视频文件 (.wav / .mp3 / .m4a / .flac / .mp4 / .mov / .m4v)...",
       "progress_bar_status": "转写中 {0}% ({1} / {2}) · 第 {3}/{4} 段",
       "status_cancelled": "已停止文件转写",
-      "status_decoding": "正在解码音频文件并重采样为 16kHz...",
+      "status_decoding": "正在提取音轨并重采样为 16kHz...",
       "status_done": "转写完成 · 共提取 {0} 条字幕记录（可直接复制或导出精准时间轴 SRT）",
       "status_processing": "正在识别 {0} - {1} ...",
       "status_ready": "就绪 · 选择或拖入本地音频/视频文件，离线提取文本与双语时间轴字幕",
@@ -748,7 +757,7 @@
       "title": "实时字幕记录"
     },
     "msg": {
-      "asr_missing": "尚未配置 SenseVoiceSmall ONNX 语音识别模型。\n是否立即前往「系统设置」配置模型路径？",
+      "asr_missing": "尚未配置 {0} ONNX 语音识别模型。\n是否立即前往「系统设置」配置模型路径？",
       "export_empty": "当前尚无已完成的字幕记录可供导出。",
       "export_failed": "无法写入目标字幕文件，请检查目录写入权限。",
       "perm_prompt": "请在 macOS「系统设置 → 隐私与安全性 → 录屏与系统音频录音」中勾选 LinguaAlpaca 后重新开启。",
@@ -774,7 +783,7 @@
       "play_tip": "播放音频试听核对"
     },
     "source": {
-      "file": "音频文件转写",
+      "file": "音视频文件转写",
       "mic": "麦克风输入",
       "system": "系统外放音频"
     },
@@ -783,10 +792,10 @@
       "copied": "已复制全部字幕记录到剪贴板",
       "exported": "已成功导出 SRT 字幕文件",
       "listening": "正在监听音频...",
-      "loading_asr": "正在加载 SenseVoiceSmall 语音识别模型，请稍候...",
+      "loading_asr": "正在加载 {0} 语音识别模型，请稍候...",
       "ready": "就绪 · 监听系统外放音频或麦克风，全离线本地识别并生成双语字幕",
-      "running_energy": "监听中 · SenseVoiceSmall ONNX + RMS 能量分句",
-      "running_vad": "监听中 · SenseVoiceSmall ONNX + Silero VAD 神经网络分句",
+      "running_energy": "监听中 · {0} ONNX + RMS 能量分句",
+      "running_vad": "监听中 · {0} ONNX + Silero VAD 神经网络分句",
       "start_failed": "启动音频采集失败，请检查系统音频权限或设备状态",
       "stopped": "已停止监听"
     },

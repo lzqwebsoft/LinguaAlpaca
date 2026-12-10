@@ -89,7 +89,7 @@ public:
     std::shared_ptr<DictEngine> GetDictEngine() const { return m_dictEngine; }
     std::shared_ptr<DocLayoutEngine> GetDocLayoutEngine() const { return m_layoutEngine; }
     std::shared_ptr<DocumentPipeline> GetDocumentPipeline();
-    std::shared_ptr<IAsrEngine> GetAsrEngine() const { return m_asrEngine; }
+    std::shared_ptr<IAsrEngine> GetAsrEngine() const;
     std::shared_ptr<SileroVadEngine> GetVadEngine() const { return m_vadEngine; }
     std::shared_ptr<LiveSubtitleService> GetLiveSubtitleService();
 
@@ -103,6 +103,8 @@ private:
     std::shared_ptr<DocLayoutEngine> m_layoutEngine;
     std::shared_ptr<DocumentPipeline> m_documentPipeline;
     std::shared_ptr<IAsrEngine> m_asrEngine;
+    int m_activeAsrEngineType{0}; // 0: SenseVoiceSmall, 1: Cohere Transcribe 2.0 Nano
+    mutable std::mutex m_asrEngineMutex;
     std::shared_ptr<SileroVadEngine> m_vadEngine;
     std::shared_ptr<LiveSubtitleService> m_liveSubtitleService;
     mutable std::mutex m_pipelineMutex;

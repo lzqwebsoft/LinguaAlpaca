@@ -116,11 +116,12 @@ public:
     /// 在目标切分比例附近搜索最低能量谷底，将音频裁剪点对齐到句间气口
     static size_t FindBestAudioCutPoint(const std::vector<float>& pcm16k, double targetRatio);
 
-    /// 优先利用 SenseVoice CTC 帧级词元时间戳定位句间间隙，再在 ±120ms 窗口内对齐最低能量谷底（无时间戳时回退到比例估算）
+    /// 优先利用 SenseVoice CTC 词元时间戳定位句间间隙；无 CTC 时间戳时优先对齐 Cohere 10ms 词边界，最后回退比例估算
     static size_t FindBestAudioCutPointWithSpans(const std::vector<float>& pcm16k,
                                                  size_t splitBytePos,
                                                  size_t totalTextBytes,
-                                                 const std::vector<AsrTokenSpan>& spans);
+                                                 const std::vector<AsrTokenSpan>& spans,
+                                                 const std::vector<int64_t>& boundaryTimesMs = {});
 
     /// 在音频尾部指定窗口内搜索最低能量谷底，供超长语句无缝衔接切分使用，避免拦腰截断单词
     static size_t FindTailEnergyValley(const std::vector<float>& pcm16k, size_t searchTailSamples);
@@ -196,6 +197,14 @@ private:
                                const SubtitleSessionOptions& opts);
     void DispatchTranslation(SubtitleSegment seg, bool isDraft = false);
 
+    std::string ResolveAsrLangHint(const IAsrEngine* asrEngine,
+                                   const SubtitleSessionOptions& opts,
+                                   size_t audioSamples,
+                                   bool isFinal);
+    void RecordDetectedLangForCohere(const IAsrEngine* asrEngine,
+                                     const std::string& detectedLang,
+                                     size_t audioSamples,
+                                     bool isFinal);
     void NotifySubtitle(const SubtitleSegment& seg);
     void NotifyLevel(float level);
     void NotifyState(bool running, const std::string& msg);
@@ -226,6 +235,11 @@ private:
     std::atomic<uint64_t> m_latestFinalizedSegId{0};
     uint64_t m_lastEmittedDraftSegId{0};
     std::string m_lastEmittedDraftText;
+
+    // Cohere 专属短片段语种惯性缓存（仅 Cohere 引擎在 AutoDetect 模式下生效，不影响 SenseVoiceSmall）
+    mutable std::mutex m_stickyLangMutex;
+    std::string m_stickyCohereLang;
+    int m_cohereFinalCountSinceProbe{0};
 
     // ASR 标点切句后通知 VAD 线程无缝裁剪 speechBuf 的跨线程指令
     std::mutex m_trimMutex;

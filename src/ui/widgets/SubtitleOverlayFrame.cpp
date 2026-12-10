@@ -215,6 +215,9 @@ bool SubtitleOverlayFrame::Show(bool show) {
             m_silenceTimer.Stop();
         }
     }
+    if (m_onVisibilityChanged) {
+        m_onVisibilityChanged(show);
+    }
     return res;
 }
 

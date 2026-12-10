@@ -29,7 +29,8 @@ struct AsrResult {
     std::string detectedEvent;    // e.g. "Speech", "BGM", "Applause", "Laughter", ""
     std::string error;
     int64_t elapsedMs{0};
-    std::vector<AsrTokenSpan> tokenSpans; // CTC 帧级词元时间戳（可选，支持精准音频切分）
+    std::vector<AsrTokenSpan> tokenSpans; // CTC 帧级词元时间戳（SenseVoice 使用）
+    std::vector<int64_t> boundaryTimesMs; // 10ms 级词边界时间戳（Cohere word_boundary_logits 使用）
 };
 
 /**

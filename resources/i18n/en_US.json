@@ -86,12 +86,12 @@
   },
   "core": {
     "model": {
-      "asr_failed": "Failed to load SenseVoiceSmall ASR model: {0}",
-      "asr_loaded": "SenseVoiceSmall ONNX ASR model is ready",
-      "asr_loading": "Loading SenseVoiceSmall ASR model...",
-      "asr_missing": "SenseVoiceSmall ASR model is not configured or file not found",
+      "asr_failed": "Failed to load {0} ASR model: {1}",
+      "asr_loaded": "{0} ONNX ASR model is ready",
+      "asr_loading": "Loading {0} ASR model...",
+      "asr_missing": "{0} ASR model is not configured or file not found",
       "asr_not_ready": "ASR model standby (loads on demand)",
-      "asr_ready": "SenseVoiceSmall ONNX ready",
+      "asr_ready": "{0} ONNX ready",
       "asr_unconfigured": "ASR model not configured",
       "layout_failed": "Failed to load PP-DocLayout model: {0}",
       "layout_loaded": "PP-DocLayout ONNX model ready",
@@ -450,10 +450,16 @@
       "url_unconfigured": "OpenAI-Compatible API: Configure & start first"
     },
     "asr": {
-      "footer_tip": "Powered natively by ONNX Runtime for SenseVoiceSmall (ZH/EN/JA/KO/YUE ASR) and Silero VAD, 100% offline with low memory usage.",
+      "cohere_files_hint": "Note: Select the Cohere model root folder (must contain onnx/ encoder & decoder weights, tokenizer.json, config.json, preprocessor_config.json)",
+      "cohere_path_placeholder": "Select Cohere Transcribe 2.0 Nano folder (with onnx/, tokenizer.json, config.json)",
+      "engine_cohere": "Cohere Transcribe 2.0 Nano (ONNX · 14-Lang High Accuracy)",
+      "engine_label": "ASR Engine",
+      "engine_sensevoice": "SenseVoiceSmall (ONNX · Ultra-Fast Live)",
+      "footer_tip": "Powered natively by ONNX Runtime for ASR engines (SenseVoiceSmall / Cohere Transcribe 2.0 Nano) and Silero VAD, 100% offline.",
       "model_label": "ASR Model",
       "path_placeholder": "Select SenseVoiceSmall .onnx file or directory (with tokens.json / am.mvn)",
       "save_btn": "Save Speech Config",
+      "sensevoice_files_hint": "Note: Select SenseVoiceSmall .onnx file or folder (requires tokens.json / am.mvn in the same directory)",
       "status_loaded": "● Loaded (ONNX Runtime)",
       "status_missing": "● Model File Not Found",
       "status_ready_lazy": "● Ready (On-Demand)",
@@ -536,6 +542,7 @@
       "asr_saved_missing": "Settings saved. Note: No valid SenseVoiceSmall .onnx model was found at the specified path.",
       "asr_test_failed": "Failed to load SenseVoiceSmall model:\n{0}",
       "asr_test_ok": "ASR model test succeeded!\nASR Model: {0}\n{1}",
+      "cohere_test_ok": "Cohere Transcribe 2.0 Nano test succeeded!\nActive Variant: {0} (auto-match priority: q4 → fp32 → q4f16)\nEncoder: {1}\nDecoder: {2}\nModel Dir: {3}\n{4}",
       "dict_rescanned": "Scan complete: {0} dictionaries loaded!",
       "dict_saved": "Dictionary folder saved and rescanned!",
       "layout_invalid_path": "Please specify a valid PP-DocLayout .onnx model file or directory first!",
@@ -711,6 +718,8 @@
     "btn": {
       "copy_all": "Copy All",
       "export_srt": "Export SRT",
+      "hide_overlay": "Hide Overlay",
+      "show_overlay": "Show Overlay",
       "start": "Start Subtitles",
       "stop": "Stop Listening",
       "toggle_overlay": "Subtitle Overlay"
@@ -732,12 +741,12 @@
       "btn_stop": "Stop",
       "dlg_title": "Select Audio or Video File to Transcribe",
       "err_decode": "Failed to decode audio file: {0}",
-      "label": "Audio File",
-      "msg_not_found": "The selected audio file was not found. Please choose a valid file.",
-      "placeholder": "Select or drop an audio/video file (.wav / .mp3 / .m4a / .flac / .mp4)...",
+      "label": "Media File",
+      "msg_not_found": "The selected audio/video file was not found. Please choose a valid file.",
+      "placeholder": "Select or drop an audio/video file (.wav / .mp3 / .m4a / .flac / .mp4 / .mov / .m4v)...",
       "progress_bar_status": "Transcribing {0}% ({1} / {2}) · Segment {3}/{4}",
       "status_cancelled": "File transcription stopped",
-      "status_decoding": "Decoding audio file to 16kHz mono PCM...",
+      "status_decoding": "Extracting audio track to 16kHz mono PCM...",
       "status_done": "Completed · Extracted {0} subtitle segments (ready to copy or export SRT)",
       "status_processing": "Transcribing {0} - {1} ...",
       "status_ready": "Ready · Select or drop an audio/video file for offline transcription & SRT export",
@@ -748,7 +757,7 @@
       "title": "Subtitle Transcript"
     },
     "msg": {
-      "asr_missing": "SenseVoiceSmall ONNX speech recognition model is not configured yet.\nGo to Settings to configure it now?",
+      "asr_missing": "{0} ONNX speech recognition model is not configured yet.\nGo to Settings to configure it now?",
       "export_empty": "No finalized subtitle transcripts to export yet.",
       "export_failed": "Could not write subtitle file. Please check directory permissions.",
       "perm_prompt": "Please enable LinguaAlpaca in macOS System Settings -> Privacy & Security -> Screen & System Audio Recording, then retry.",
@@ -774,7 +783,7 @@
       "play_tip": "Play audio for proofreading"
     },
     "source": {
-      "file": "Audio File",
+      "file": "Audio/Video File",
       "mic": "Microphone Input",
       "system": "System Audio Output"
     },
@@ -783,10 +792,10 @@
       "copied": "Copied all subtitle transcripts to clipboard",
       "exported": "Exported SRT subtitle file successfully",
       "listening": "Listening for audio...",
-      "loading_asr": "Loading SenseVoiceSmall ASR model, please wait...",
+      "loading_asr": "Loading {0} ASR model, please wait...",
       "ready": "Ready · Listen to computer audio or microphone for 100% offline bilingual live subtitles",
-      "running_energy": "Listening · SenseVoiceSmall ONNX + Energy VAD",
-      "running_vad": "Listening · SenseVoiceSmall ONNX + Silero VAD",
+      "running_energy": "Listening · {0} ONNX + Energy VAD",
+      "running_vad": "Listening · {0} ONNX + Silero VAD",
       "start_failed": "Failed to start audio capture. Please check system audio permissions or device state.",
       "stopped": "Stopped"
     },

@@ -3,6 +3,7 @@
 #include "I18n.hpp"
 #include "engine/DocLayoutEngine.hpp"
 #include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/CohereAsrEngine.hpp"
 #include "engine/SileroVadEngine.hpp"
 #include "core/document/DocumentPipeline.hpp"
 #include "core/subtitle/LiveSubtitleService.hpp"
@@ -23,6 +24,38 @@ namespace LinguaAlpaca {
 		}
 	}
 
+	static std::string ResolveConfiguredAsrPath(const AppConfig& appConfig, std::string& outErr) {
+		outErr.clear();
+		if (appConfig.asrEngineType == 1) {
+			CohereAsrEngine::ResolvedModelFiles files;
+			if (CohereAsrEngine::ResolveModelFiles(appConfig.cohereAsrModelPath, files, outErr)) {
+				return files.rootDir;
+			}
+			for (const auto& cand : ModelPresets::CohereAsr::DefaultCandidatePaths()) {
+				std::string tmpErr;
+				if (CohereAsrEngine::ResolveModelFiles(cand, files, tmpErr)) {
+					outErr.clear();
+					return files.rootDir;
+				}
+			}
+			return {};
+		}
+
+		std::string resolved = SenseVoiceAsrEngine::ResolveModelPath(appConfig.asrModelPath);
+		if (resolved.empty()) {
+			for (const auto& cand : ModelPresets::Asr::DefaultCandidatePaths()) {
+				resolved = SenseVoiceAsrEngine::ResolveModelPath(cand);
+				if (!resolved.empty()) break;
+			}
+		}
+		return resolved;
+	}
+
+	std::shared_ptr<IAsrEngine> ModelManager::GetAsrEngine() const {
+		std::lock_guard<std::mutex> lock(m_asrEngineMutex);
+		return m_asrEngine;
+	}
+
 	ModelManager::ModelManager(std::shared_ptr<ConfigManager> configManager)
 		: m_configManager(std::move(configManager)),
 		  m_aliveToken(std::make_shared<std::atomic<bool>>(true)) {
@@ -32,7 +65,12 @@ namespace LinguaAlpaca {
 		m_ocrClient = std::make_shared<LlamaClient>(m_ocrServer);
 		m_dictEngine = std::make_shared<DictEngine>();
 		m_layoutEngine = std::make_shared<DocLayoutEngine>();
-		m_asrEngine = std::make_shared<SenseVoiceAsrEngine>();
+		m_activeAsrEngineType = (m_configManager && m_configManager->GetConfig().asrEngineType == 1) ? 1 : 0;
+		if (m_activeAsrEngineType == 1) {
+			m_asrEngine = std::make_shared<CohereAsrEngine>();
+		} else {
+			m_asrEngine = std::make_shared<SenseVoiceAsrEngine>();
+		}
 		m_vadEngine = std::make_shared<SileroVadEngine>();
 
 		if (m_configManager) {
@@ -120,8 +158,9 @@ namespace LinguaAlpaca {
 				subService->Stop();
 			}
 			std::lock_guard<std::mutex> lock(m_asrSwitchMutex);
-			if (m_asrEngine && m_asrEngine->IsLoaded()) {
-				m_asrEngine->Unload();
+			auto curAsr = GetAsrEngine();
+			if (curAsr && curAsr->IsLoaded()) {
+				curAsr->Unload();
 			}
 			if (m_vadEngine && m_vadEngine->IsLoaded()) {
 				m_vadEngine->Unload();
@@ -406,18 +445,14 @@ namespace LinguaAlpaca {
 			}).detach();
 		}
 		else if (type == TargetModelType::Asr) {
-			std::string resolvedAsrPath = SenseVoiceAsrEngine::ResolveModelPath(appConfig.asrModelPath);
-			if (resolvedAsrPath.empty()) {
-				for (const auto& cand : ModelPresets::Asr::DefaultCandidatePaths()) {
-					resolvedAsrPath = SenseVoiceAsrEngine::ResolveModelPath(cand);
-					if (!resolvedAsrPath.empty()) break;
-				}
-			}
+			const char* asrName = ModelPresets::ActiveAsrShortName(appConfig.asrEngineType);
+			std::string resolveErr;
+			std::string resolvedAsrPath = ResolveConfiguredAsrPath(appConfig, resolveErr);
 
 			if (resolvedAsrPath.empty()) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Unconfigured;
-				info.message = TR_STD("core.model.asr_missing");
+				info.message = resolveErr.empty() ? TR_FMT_STD("core.model.asr_missing", asrName) : resolveErr;
 				info.activeType = type;
 				if (onComplete) onComplete(false, info);
 				return;
@@ -431,7 +466,9 @@ namespace LinguaAlpaca {
 				}
 			}
 
-			bool asrReady = m_asrEngine && m_asrEngine->IsLoaded() && m_asrEngine->GetModelPath() == resolvedAsrPath;
+			auto curAsr = GetAsrEngine();
+			bool engineTypeMatches = (m_activeAsrEngineType == appConfig.asrEngineType);
+			bool asrReady = engineTypeMatches && curAsr && curAsr->IsLoaded() && curAsr->GetModelPath() == resolvedAsrPath;
 			bool vadMatches = resolvedVadPath.empty()
 				? (!m_vadEngine || !m_vadEngine->IsLoaded())
 				: (m_vadEngine && m_vadEngine->IsLoaded() && m_vadEngine->GetModelPath() == resolvedVadPath);
@@ -439,7 +476,7 @@ namespace LinguaAlpaca {
 			if (asrReady && vadMatches && !m_isAsrSwitching.load(std::memory_order_acquire)) {
 				ServerStatusInfo info;
 				info.state = ServerHealthState::Ready;
-				info.message = TR_STD("core.model.asr_ready");
+				info.message = TR_FMT_STD("core.model.asr_ready", asrName);
 				info.activeType = type;
 				info.currentModel = resolvedAsrPath;
 				if (onComplete) onComplete(true, info);
@@ -452,8 +489,27 @@ namespace LinguaAlpaca {
 				std::lock_guard<std::mutex> lock(m_asrSwitchMutex);
 				if (!aliveToken->load()) return;
 
+				const char* asrName = ModelPresets::ActiveAsrShortName(appConfig.asrEngineType);
 				if (onProgress) {
-					onProgress(TR_STD("core.model.asr_loading"));
+					onProgress(TR_FMT_STD("core.model.asr_loading", asrName));
+				}
+
+				// 按显式引擎配置切换/重建 ASR 实例（卸载旧引擎释放内存）
+				std::shared_ptr<IAsrEngine> targetEngine;
+				{
+					std::lock_guard<std::mutex> engLock(m_asrEngineMutex);
+					if (!m_asrEngine || m_activeAsrEngineType != appConfig.asrEngineType) {
+						if (m_asrEngine) {
+							m_asrEngine->Unload();
+						}
+						m_activeAsrEngineType = (appConfig.asrEngineType == 1) ? 1 : 0;
+						if (m_activeAsrEngineType == 1) {
+							m_asrEngine = std::make_shared<CohereAsrEngine>();
+						} else {
+							m_asrEngine = std::make_shared<SenseVoiceAsrEngine>();
+						}
+					}
+					targetEngine = m_asrEngine;
 				}
 
 				AsrConfig asrCfg;
@@ -462,7 +518,7 @@ namespace LinguaAlpaca {
 				asrCfg.threads = appConfig.asrThreads;
 				asrCfg.useItn = true;
 
-				bool ok = m_asrEngine && m_asrEngine->Initialize(asrCfg);
+				bool ok = targetEngine && targetEngine->Initialize(asrCfg);
 
 				// 同步加载或卸载 Silero VAD（未配置时不阻塞 ASR，自动降级为能量检测）
 				if (m_vadEngine) {
@@ -478,10 +534,10 @@ namespace LinguaAlpaca {
 				finalInfo.currentModel = resolvedAsrPath;
 				if (ok) {
 					finalInfo.state = ServerHealthState::Ready;
-					finalInfo.message = TR_STD("core.model.asr_loaded");
+					finalInfo.message = TR_FMT_STD("core.model.asr_loaded", asrName);
 				} else {
 					finalInfo.state = ServerHealthState::Error;
-					finalInfo.message = TR_FMT_STD("core.model.asr_failed", m_asrEngine ? m_asrEngine->GetLastError() : "unknown");
+					finalInfo.message = TR_FMT_STD("core.model.asr_failed", asrName, targetEngine ? targetEngine->GetLastError() : "unknown");
 				}
 
 				{
@@ -575,23 +631,23 @@ namespace LinguaAlpaca {
 			}
 		}
 		else if (targetType == TargetModelType::Asr) {
-			std::string resolvedPath = SenseVoiceAsrEngine::ResolveModelPath(appConfig.asrModelPath);
-			if (resolvedPath.empty()) {
-				for (const auto& cand : ModelPresets::Asr::DefaultCandidatePaths()) {
-					resolvedPath = SenseVoiceAsrEngine::ResolveModelPath(cand);
-					if (!resolvedPath.empty()) break;
-				}
-			}
-			info.currentModel = resolvedPath.empty() ? appConfig.asrModelPath : resolvedPath;
+			std::string resolveErr;
+			std::string resolvedPath = ResolveConfiguredAsrPath(appConfig, resolveErr);
+			const std::string& rawConfiguredPath = (appConfig.asrEngineType == 1)
+				? appConfig.cohereAsrModelPath : appConfig.asrModelPath;
+			info.currentModel = resolvedPath.empty() ? rawConfiguredPath : resolvedPath;
+			auto curAsr = GetAsrEngine();
+			bool engineMatches = (m_activeAsrEngineType == appConfig.asrEngineType);
+			const char* asrName = ModelPresets::ActiveAsrShortName(appConfig.asrEngineType);
 			if (m_isAsrSwitching.load(std::memory_order_acquire)) {
 				info.state = ServerHealthState::Loading;
-				info.message = TR_STD("core.model.asr_loading");
-			} else if (m_asrEngine && m_asrEngine->IsLoaded()) {
+				info.message = TR_FMT_STD("core.model.asr_loading", asrName);
+			} else if (engineMatches && curAsr && curAsr->IsLoaded()) {
 				info.state = ServerHealthState::Ready;
-				info.message = TR_STD("core.model.asr_ready");
+				info.message = TR_FMT_STD("core.model.asr_ready", asrName);
 			} else if (resolvedPath.empty()) {
 				info.state = ServerHealthState::Unconfigured;
-				info.message = TR_STD("core.model.asr_unconfigured");
+				info.message = resolveErr.empty() ? TR_STD("core.model.asr_unconfigured") : resolveErr;
 			} else {
 				info.state = ServerHealthState::Offline;
 				info.message = TR_STD("core.model.asr_not_ready");

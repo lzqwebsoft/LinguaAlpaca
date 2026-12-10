@@ -237,7 +237,7 @@ void SubtitleView::InitUI() {
     m_clickThroughCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_clickThroughCheck->SetValue(false);
 
-    m_overlayBtn = new CustomButton(m_controlCard, wxID_ANY, TR("subtitle.btn.toggle_overlay"),
+    m_overlayBtn = new CustomButton(m_controlCard, wxID_ANY, TR("subtitle.btn.show_overlay"),
                                     ButtonStyle::Secondary, wxDefaultPosition, dip(142, 36));
     m_overlayBtn->SetIcon(SVG::SUBTITLE, dip(15, 15));
 
@@ -500,7 +500,9 @@ void SubtitleView::InitUI() {
     m_i18n.BindTooltip(m_seekFwdBtn, "subtitle.player.fwd_tip");
     m_i18n.BindLabel(m_bilingualCheck, "subtitle.opt.bilingual");
     m_i18n.BindLabel(m_clickThroughCheck, "subtitle.opt.click_through");
-    m_i18n.BindLabel(m_overlayBtn, "subtitle.btn.toggle_overlay");
+    m_i18n.BindCustom(m_overlayBtn, [this](CustomButton*) {
+        SyncOverlayVisibility(m_overlayVisible);
+    });
     m_i18n.BindLabel(m_historyTitle, "subtitle.history.title");
     m_i18n.BindLabel(m_copyBtn, "subtitle.btn.copy_all");
     m_i18n.BindLabel(m_exportSrtBtn, "subtitle.btn.export_srt");
@@ -687,8 +689,12 @@ void SubtitleView::ToggleListening() {
 
     // 检查 ASR 模型是否配置
     auto asrInfo = m_modelManager->GetHealthStatus(TargetModelType::Asr);
+    int asrEngineType = (m_modelManager->GetConfigManager())
+        ? m_modelManager->GetConfigManager()->GetConfig().asrEngineType : 0;
+    const char* asrName = ModelPresets::ActiveAsrShortName(asrEngineType);
+
     if (asrInfo.state == ServerHealthState::Unconfigured) {
-        int ret = wxMessageBox(TR("subtitle.msg.asr_missing"),
+        int ret = wxMessageBox(TR_FMT("subtitle.msg.asr_missing", asrName),
                                TR("subtitle.msg.title"),
                                wxYES_NO | wxICON_INFORMATION, this);
         if (ret == wxYES && m_onOpenSettings) {
@@ -739,7 +745,7 @@ void SubtitleView::ToggleListening() {
     opts.enableTranslation = m_bilingual;
 
     if (m_statusText) {
-        m_statusText->SetLabel(TR("subtitle.status.loading_asr"));
+        m_statusText->SetLabel(TR_FMT("subtitle.status.loading_asr", asrName));
     }
 
     std::string filePathUtf8 = selectedFilePath.ToUTF8().data();
@@ -803,9 +809,12 @@ void SubtitleView::ToggleListening() {
                 }
             } else {
                 bool hasVad = m_modelManager->GetVadEngine() && m_modelManager->GetVadEngine()->IsLoaded();
+                int activeType = (m_modelManager->GetConfigManager())
+                    ? m_modelManager->GetConfigManager()->GetConfig().asrEngineType : 0;
+                const char* activeAsrName = ModelPresets::ActiveAsrShortName(activeType);
                 if (m_statusText) {
-                    m_statusText->SetLabel(hasVad ? TR("subtitle.status.running_vad")
-                                                  : TR("subtitle.status.running_energy"));
+                    m_statusText->SetLabel(hasVad ? TR_FMT("subtitle.status.running_vad", activeAsrName)
+                                                  : TR_FMT("subtitle.status.running_energy", activeAsrName));
                 }
                 if (m_onEnsureOverlayVisible) {
                     m_onEnsureOverlayVisible();
@@ -842,8 +851,8 @@ void SubtitleView::OnBrowseAudioFile(wxCommandEvent& WXUNUSED(event)) {
         TR("subtitle.file.dlg_title"),
         "",
         "",
-        "Audio & Video Files (*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.caf;*.aiff;*.mp4;*.mov)|"
-        "*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.caf;*.aiff;*.mp4;*.mov|All Files (*.*)|*.*",
+        "Audio & Video Files (*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.caf;*.aiff;*.mp4;*.mov;*.m4v)|"
+        "*.wav;*.mp3;*.m4a;*.aac;*.flac;*.ogg;*.caf;*.aiff;*.mp4;*.mov;*.m4v|All Files (*.*)|*.*",
         wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openDlg.ShowModal() == wxID_OK) {
@@ -1193,6 +1202,15 @@ void SubtitleView::SyncBilingualState(bool bilingual) {
 void SubtitleView::SyncFontSizeState(int fontSize) {
     m_fontSize = std::clamp(fontSize, 12, 36);
     SaveCurrentPrefs();
+}
+
+void SubtitleView::SyncOverlayVisibility(bool visible) {
+    m_overlayVisible = visible;
+    if (!m_overlayBtn) return;
+    auto palette = ThemeColors::GetCurrentPalette();
+    m_overlayBtn->SetLabel(visible ? TR("subtitle.btn.hide_overlay") : TR("subtitle.btn.show_overlay"));
+    m_overlayBtn->SetIcon(SVG::SUBTITLE, dip(15, 15), visible ? palette.accentPrimary : wxNullColour);
+    m_overlayBtn->Refresh();
 }
 
 void SubtitleView::HandleSubtitleSegment(const SubtitleSegment& seg) {

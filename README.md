@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/License-MIT-2E7D32?style=flat-square" alt="License" />
 </p>
 
-**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL-1.8** 多模态视觉模型）与 **ONNX Runtime C++** 原生推理引擎（搭载 **PP-DocLayoutV4** 版面分析、**SenseVoiceSmall-ONNX** 语音识别与 **Silero VAD** 人声端点检测），集**端侧大模型流式打字翻译**、**离线实时双语字幕与音视频文件转写**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
+**LinguaAlpaca (译灵驼)** 是一款基于 **C++17** 与 **wxWidgets** 打造的现代化、高颜值、高性能桌面离线 AI 翻译助手。项目深度内嵌 **llama.cpp** 原生后端引擎（推荐搭载腾讯 **Hy-MT3-1.8B-GGUF** 高质量离线翻译大模型，支持 102 种语言互译，与 **PaddleOCR-VL-1.8** 多模态视觉模型）与 **ONNX Runtime C++** 原生推理引擎（搭载 **PP-DocLayoutV4** 版面分析、**SenseVoiceSmall-ONNX** / **Cohere Transcribe 2.0 Nano (ONNX)** 双语音识别引擎与 **Silero VAD** 人声端点检测），集**端侧大模型流式打字翻译**、**离线实时双语字幕与音视频文件转写**、**智能文档版面分析与 PDF 转 Markdown**、**多模态 OCR 视觉解析**（支持截图实时粘贴与识别后一键翻译）、**StarDict 本地百万词典秒查**与**系统级全局划词悬浮气泡**于一体。
 
 具备启动秒开、按需模型热切换、离线 TTS 语音朗读与深浅调色板热更新。全流程坚持 **100% 本地离线计算**，彻底杜绝隐私与敏感数据外泄风险。
 
@@ -67,6 +67,7 @@
 │ - LlamaCppTranslationEngine (C API 文本翻译)  │ - DocLayoutEngine      │
 │ - LlamaCppOcrEngine (C API 多模态 mtmd OCR)   │   (PP-DocLayoutV4)     │
 │ - IAsrEngine (可扩展语音识别纯虚接口)         │ - SenseVoiceAsrEngine  │
+│                                               │ - CohereAsrEngine      │
 │                                               │ - SileroVadEngine      │
 └───────────────────────────────────────────────┴────────────────────────┘
 ```
@@ -126,9 +127,10 @@ LinguaAlpaca/
     │
     ├── engine/              # 【原生引擎层】
     │   ├── IEngine.hpp      # 引擎纯虚接口 (ITranslationEngine, IOcrEngine)
-    │   ├── IAsrEngine.hpp   # 语音识别抽象接口 (预留 Whisper / Cohere 等扩展)
+    │   ├── IAsrEngine.hpp   # 语音识别抽象接口 (SenseVoice / Cohere 统一抽象)
     │   ├── DocLayoutEngine.hpp/.cpp # ★ 基于 ONNX Runtime C++ 的 PP-DocLayoutV4 版面分析引擎
     │   ├── SenseVoiceAsrEngine.hpp/.cpp # ★ 基于 ONNX Runtime 的 SenseVoiceSmall 语音识别引擎
+    │   ├── CohereAsrEngine.hpp/.cpp     # ★ 基于 ONNX Runtime 的 Cohere Transcribe 2.0 Nano 语音识别引擎
     │   ├── SileroVadEngine.hpp/.cpp     # ★ 基于 ONNX Runtime 的 Silero VAD 人声端点检测引擎
     │   ├── LlamaCppTranslationEngine.hpp/.cpp # 原生 C API 文本翻译引擎
     │   └── LlamaCppOcrEngine.hpp/.cpp         # 原生多模态 C API 视觉 OCR (mtmd) 引擎
@@ -231,9 +233,9 @@ LinguaAlpaca 深度结合 **ONNX Runtime C++ 原生引擎** 与 **PP-DocLayoutV4
 
 ---
 
-## 🎙️ 离线实时双语字幕与音频文件转写 (SenseVoiceSmall + Silero VAD + Hy-MT3)
+## 🎙️ 离线实时双语字幕与音频文件转写 (SenseVoiceSmall / Cohere Transcribe 2.0 Nano + Silero VAD + Hy-MT3)
 
-LinguaAlpaca 基于 **ONNX Runtime C++ 原生引擎** 集成了 **SenseVoiceSmall-ONNX**（中/英/日/韩/粤多语种语音识别）与 **Silero VAD**（神经网络人声端点检测），并预留 `IAsrEngine` 抽象接口。无需任何云端 API 或外部 FFmpeg，即可实现**系统外放实时双语字幕**与**本地音视频文件离线转写**：
+LinguaAlpaca 基于 **ONNX Runtime C++ 原生引擎** 与统一 `IAsrEngine` 抽象接口，内置 **SenseVoiceSmall-ONNX**（中/英/日/韩/粤极速语音识别）与 **Cohere Transcribe 2.0 Nano (ONNX)**（14 语种高精度 Encoder-Decoder 语音识别）双引擎，可在设置中通过下拉框一键切换并独立记忆各自路径；配合 **Silero VAD**（神经网络人声端点检测），无需任何云端 API 或外部 FFmpeg，即可实现**系统外放实时双语字幕**与**本地音视频文件离线转写**：
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
@@ -247,9 +249,10 @@ LinguaAlpaca 基于 **ONNX Runtime C++ 原生引擎** 集成了 **SenseVoiceSmal
 │     - 未配置 Silero VAD 时自动降级为 RMS 能量静音检测，零配置开箱即用                  │
 │                                            │                                           │
 │                                            ▼                                           │
-│   【阶段 2: SenseVoiceSmall-ONNX 端侧语音识别】                                        │
-│     - 纯 C++ 80-bin Log-Mel Fbank + LFR(7,6) + am.mvn CMVN + CTC Greedy 解码           │
-│     - 自动识别语种与标点 (ITN)，按需延迟加载且关闭遥测，闲置零开销                     │
+│   【阶段 2: 双引擎端侧语音识别 (SenseVoiceSmall-ONNX / Cohere Transcribe 2.0 Nano)】   │
+│     - SenseVoiceSmall: 80-bin Log-Mel + LFR(7,6) + CMVN + CTC Greedy (含帧级时间戳)    │
+│     - Cohere 2.0 Nano: 128-bin Slaney Log-Mel + Conformer/KV-Cache Decoder + 10ms 词界 │
+│     - 自动语种检测、标点恢复 (ITN) 与同语种免译跳过，按需延迟加载，闲置零开销          │
 │                                            │                                           │
 │                                            ▼                                           │
 │   【阶段 3: Hy-MT3 实时流式双语翻译 & 交互展示】                                       │
@@ -260,14 +263,17 @@ LinguaAlpaca 基于 **ONNX Runtime C++ 原生引擎** 集成了 **SenseVoiceSmal
 
 ### 核心特性一览
 
-1. **系统外放 / 麦克风实时双语字幕**：
+1. **双 ASR 引擎自由切换（SenseVoiceSmall / Cohere Transcribe 2.0 Nano）**：
+   - **SenseVoiceSmall-ONNX**：轻量极速，适合中/英/日/韩/粤低延迟实时字幕，支持 CTC 帧级时间戳切句与 `<|BGM|>` 幻觉过滤。
+   - **Cohere Transcribe 2.0 Nano (ONNX)**：支持 14 种语言（`ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh`）高精度转写；自动按 `q4 → fp32 → q4f16` 优先级成对匹配 `encoder_model*.onnx` 与 `decoder_model_merged*.onnx`（目录需包含 `config.json` 与 `tokenizer.json`，可选 `preprocessor_config.json`）；深度利用编码器内置 **10ms `word_boundary_logits`** 指导实时切句、短音频（`< 4s`）**Sticky 语言提示**防止自动检测退化，并在离线文件转写时自动启用 24 秒长窗口 `merge_vad` 合并。
+2. **系统外放 / 麦克风实时双语字幕**：
    - **原生零驱动采集**：macOS 采用系统原生 `ScreenCaptureKit`（无需安装 BlackHole 等虚拟声卡），Windows 采用原生 `WASAPI Loopback`，直接捕获电脑播放的视频、会议、播客外放语音。
-   - **跟声低延迟与防回闪**：结合 `Silero VAD` 自适应气口切句、**标点引导提前切句 + 能量谷底音频裁剪**，以及严格递增句号 `segId` 过滤，杜绝前一句译文回闪覆盖正在说的新句。
-2. **独立置顶透明悬浮字幕窗 (`SubtitleOverlayFrame`)**：
+   - **跟声低延迟与防回闪**：结合 `Silero VAD` 自适应气口切句、**标点引导提前切句 + 词边界/能量谷底音频裁剪**、同语种自动免译跳过，以及严格递增句号 `segId` 过滤，杜绝前一句译文回闪覆盖正在说的新句。
+3. **独立置顶透明悬浮字幕窗 (`SubtitleOverlayFrame`)**：
    - 主窗口最小化或隐藏至托盘后依然常驻顶层显示，支持全桌面空间（macOS FullScreen Auxiliary）。
    - **稳定排版**：统一正体字号、固定双语上下槽位、中英文智能居中自动换行、底边锚定自适应窗口高度。
    - **Z 轴浮层悬停工具栏 & 鼠标穿透锁定**：悬停在右上角叠绘快捷栏（启停 / 双单语切换 / 字号 `A-`/`A+` / 穿透锁定 / 隐藏），不挤占文本高度；开启「鼠标穿透锁定」后彻底穿透点击，看全屏视频或文档零误触，并可通过控制台或系统托盘菜单随时解锁。
-3. **本地音视频文件离线转写与试听核对**：
+4. **本地音视频文件离线转写与试听核对**：
    - **零 FFmpeg 原生解码**：macOS `AudioToolbox` / Windows `Media Foundation` + 内置 WAV 解码器，支持拖拽或浏览导入 `.wav / .mp3 / .m4a / .aac / .flac / .mp4 / .mov` 等音视频文件。
    - **精准时间轴 SRT 导出**：离线 VAD 切分保留每句音频真实毫秒起止时间（`HH:MM:SS,mmm --> HH:MM:SS,mmm`），一键导出标准 `.srt` 外挂字幕或复制全文。
    - **双向同步试听核对**：内置原生音频试听条（播放/暂停、自绘可拖拽进度条、`-5s / +5s` 快退快进），播放时**差量高亮当前正在念的字幕段落**并自动定位（带 4 秒用户手动滚动保护期，绝不抢夺滚动条）；**单击任意字幕段落可反跳音频进度**，实现“听音定位字幕 + 点字定位音频”高效校对。
@@ -385,11 +391,12 @@ cmake --build build --config Release --target package_mac
 
 - **[wxWidgets 3.3.4](https://www.wxwidgets.org/)**：现代化跨平台 GUI 原生组件框架、Direct2D/GDI+ 渲染与 High-DPI 缩放支持。
 - **[llama.cpp](https://github.com/ggerganov/llama.cpp)**：提供超高吞吐量的嵌入式 `llama_server`、CPU/Vulkan GPU 后端推理引擎与多模态 mtmd 视觉架构。
-- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV4 版面分析、SenseVoiceSmall 语音识别与 Silero VAD 端点检测。
+- **[ONNX Runtime](https://github.com/microsoft/onnxruntime)**：微软开源的高性能跨平台机器学习推理运行时，驱动 PP-DocLayoutV4 版面分析、SenseVoiceSmall / Cohere Transcribe 2.0 Nano 语音识别与 Silero VAD 端点检测。
 - **[Tencent Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF)**：腾讯混元开源的第三代 1.8B 高性能多语言翻译大模型，支持 102 种语言互译。
 - **[PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF)**：百度开源的高精度端到端多模态视觉文档解析大模型。
 - **[PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx)**：百度飞桨开源的 25 类端到端文档版面分析模型，支持四边形直接回归与 D²RO 双关系阅读顺序预测（同时向后兼容 V2/V3）。
 - **[SenseVoiceSmall-ONNX](https://huggingface.co/haixuantao/SenseVoiceSmall-onnx)**：阿里通义实验室开源的多语种语音识别模型（ONNX 量化版，原生支持中/英/日/韩/粤语音识别与自动标点 ITN）。
+- **[Cohere Transcribe 2.0 Nano (ONNX)](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX)**：Cohere 开源的轻量化 14 语种高精度 Conformer Encoder-Decoder 语音识别模型（支持 Q4 / FP32 / Q4F16 量化配对与 10ms 词边界输出）。
 - **[Silero VAD ONNX](https://huggingface.co/onnx-community/silero-vad)**：轻量级高精度神经网络语音活动检测（VAD）模型，用于实时字幕与长音频离线切分。
 - **[StarDict 词典生态](https://stardict.uber.space/)**：提供庞大丰富的离线双语字典生态与高速索引数据。
 - **[nlohmann/json](https://github.com/nlohmann/json)**：现代 C++ 工业级 JSON 序列化与反序列化库。

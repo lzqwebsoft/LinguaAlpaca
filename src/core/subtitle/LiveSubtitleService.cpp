@@ -9,6 +9,7 @@
 #include "core/Logger.hpp"
 #include "core/audio/AudioFileDecoder.hpp"
 #include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/CohereAsrEngine.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -163,7 +164,7 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
     auto cfg = cfgMgr->GetConfig();
     if (!asrEngine->IsLoaded()) {
         AsrConfig asrCfg;
-        asrCfg.modelPath = cfg.asrModelPath;
+        asrCfg.modelPath = (cfg.asrEngineType == 1) ? cfg.cohereAsrModelPath : cfg.asrModelPath;
         asrCfg.executionProvider = cfg.asrExecutionProvider;
         asrCfg.threads = cfg.asrThreads;
         asrCfg.useItn = true;
@@ -182,9 +183,15 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
         vadEngine->ResetState();
     }
 
+    SubtitleSessionOptions effectiveOpts = options;
+    // Cohere Transcribe 2.0 Nano 为自回归解码器，默认预览周期放宽至 680ms 以兼顾实时性与 CPU 占用
+    if (cfg.asrEngineType == 1 && effectiveOpts.previewIntervalMs > 0 && effectiveOpts.previewIntervalMs < 680) {
+        effectiveOpts.previewIntervalMs = 680;
+    }
+
     {
         std::lock_guard<std::mutex> lock(m_optMutex);
-        m_options = options;
+        m_options = effectiveOpts;
     }
 
     // 若开启翻译且源/目标语种并非显式同语种，提前异步预热本地翻译大模型
@@ -220,10 +227,20 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
         m_pendingTrim = {};
     }
     {
+        std::lock_guard<std::mutex> lock(m_stickyLangMutex);
+        m_stickyCohereLang.clear();
+        m_cohereFinalCountSinceProbe = 0;
+    }
+    {
         std::lock_guard<std::mutex> lock(m_draftTransMutex);
         m_lastDraftTransSegId = 0;
         m_lastDraftTransLen = 0;
         m_lastDraftTransTime = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_stickyLangMutex);
+        m_stickyCohereLang.clear();
+        m_cohereFinalCountSinceProbe = 0;
     }
     m_latestFinalizedSegId.store(0, std::memory_order_release);
     m_translationInFlight.store(false, std::memory_order_release);
@@ -487,9 +504,18 @@ bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
     auto asrEngine = m_modelManager->GetAsrEngine();
     if (!asrEngine || !asrEngine->IsLoaded()) {
         auto cfg = m_modelManager->GetConfigManager() ? m_modelManager->GetConfigManager()->GetConfig() : AppConfig{};
-        std::string resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(cfg.asrModelPath);
+        std::string resolvedAsr;
+        std::string resolveErr;
+        if (cfg.asrEngineType == 1) {
+            CohereAsrEngine::ResolvedModelFiles files;
+            if (CohereAsrEngine::ResolveModelFiles(cfg.cohereAsrModelPath, files, resolveErr)) {
+                resolvedAsr = files.rootDir;
+            }
+        } else {
+            resolvedAsr = SenseVoiceAsrEngine::ResolveModelPath(cfg.asrModelPath);
+        }
         if (resolvedAsr.empty()) {
-            NotifyState(false, TR_STD("subtitle.err.asr_unconfigured"));
+            NotifyState(false, resolveErr.empty() ? TR_STD("subtitle.err.asr_unconfigured") : resolveErr);
             return false;
         }
         AsrConfig asrCfg;
@@ -558,9 +584,13 @@ bool LiveSubtitleService::StartFileTranscription(const std::string& filePath,
 
         emitProgress(0.08f, 0, decoded.durationMs, 0, 0, TR_STD("subtitle.file.status_segmenting"));
         auto vad = m_modelManager ? m_modelManager->GetVadEngine() : nullptr;
-        auto rawSegs = SegmentAudioOffline(decoded.pcm16k, vad.get(), 0.45f, 500, 14000);
-        // 应用官方 SenseVoice merge_vad 策略合并相邻碎段（上限 14s，间隙 <= 1.2s），提升上下文识别与标点准确率
-        auto segs = MergeOfflineSegments(rawSegs, 14000, 1200);
+        bool isCohereFileEngine = (m_modelManager && m_modelManager->GetConfigManager() &&
+                                   m_modelManager->GetConfigManager()->GetConfig().asrEngineType == 1);
+        // SenseVoiceSmall 保持 14s/1.2s；Cohere 原生支持 35s 且官方建议合并 <4s 短段，放宽至 24s/1.5s
+        int mergeMaxMs = isCohereFileEngine ? 24000 : 14000;
+        int mergeMaxGapMs = isCohereFileEngine ? 1500 : 1200;
+        auto rawSegs = SegmentAudioOffline(decoded.pcm16k, vad.get(), 0.45f, 500, mergeMaxMs);
+        auto segs = MergeOfflineSegments(rawSegs, mergeMaxMs, mergeMaxGapMs);
         if (segs.empty()) {
             constexpr size_t kFallbackStep = 16000 * 10;
             for (size_t pos = 0; pos < decoded.pcm16k.size(); pos += kFallbackStep) {
@@ -746,6 +776,11 @@ void LiveSubtitleService::Stop() {
     {
         std::lock_guard<std::mutex> lock(m_trimMutex);
         m_pendingTrim = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_stickyLangMutex);
+        m_stickyCohereLang.clear();
+        m_cohereFinalCountSinceProbe = 0;
     }
     m_translationInFlight.store(false, std::memory_order_release);
 
@@ -1215,7 +1250,8 @@ size_t LiveSubtitleService::FindBestAudioCutPoint(const std::vector<float>& pcm1
 size_t LiveSubtitleService::FindBestAudioCutPointWithSpans(const std::vector<float>& pcm16k,
                                                            size_t splitBytePos,
                                                            size_t totalTextBytes,
-                                                           const std::vector<AsrTokenSpan>& spans) {
+                                                           const std::vector<AsrTokenSpan>& spans,
+                                                           const std::vector<int64_t>& boundaryTimesMs) {
     const size_t n = pcm16k.size();
     constexpr size_t kMinKeepHead = 2560; // 160ms
     constexpr size_t kMinKeepTail = 2560; // 160ms
@@ -1264,6 +1300,46 @@ size_t LiveSubtitleService::FindBestAudioCutPointWithSpans(const std::vector<flo
     }
 
     double ratio = (totalTextBytes > 0) ? (static_cast<double>(splitBytePos) / static_cast<double>(totalTextBytes)) : 0.5;
+
+    // 若引擎提供 10ms 词边界时间戳（Cohere word_boundary_logits），将切点吸附到最近的真实词边界再微调谷底
+    if (!boundaryTimesMs.empty()) {
+        double clampedRatio = std::clamp(ratio, 0.15, 0.85);
+        int64_t approxMs = static_cast<int64_t>((static_cast<double>(n) * clampedRatio) / 16.0);
+        int64_t bestBoundaryMs = -1;
+        int64_t bestDistMs = 450; // 仅在 ±450ms 合理邻域内吸附
+        for (int64_t bMs : boundaryTimesMs) {
+            size_t bSample = static_cast<size_t>(std::max<int64_t>(0, bMs) * 16);
+            if (bSample < kMinKeepHead || bSample > n - kMinKeepTail) continue;
+            int64_t dist = std::abs(bMs - approxMs);
+            if (dist < bestDistMs) {
+                bestDistMs = dist;
+                bestBoundaryMs = bMs;
+            }
+        }
+        if (bestBoundaryMs >= 0) {
+            size_t center = static_cast<size_t>(bestBoundaryMs * 16);
+            constexpr size_t kMicroHalfWin = 960; // +/- 60ms 精调
+            constexpr size_t kRmsWin = 320;
+            constexpr size_t kStep = 160;
+            size_t lo = (center > kMicroHalfWin) ? (center - kMicroHalfWin) : kMinKeepHead;
+            size_t hi = std::min(n - kMinKeepTail, center + kMicroHalfWin);
+            lo = std::max(lo, kMinKeepHead);
+            if (lo < hi) {
+                size_t bestIdx = center;
+                float bestRms = std::numeric_limits<float>::max();
+                for (size_t pos = lo; pos + kRmsWin <= hi; pos += kStep) {
+                    float rms = SileroVadEngine::ComputeRms(pcm16k.data() + pos, kRmsWin);
+                    if (rms < bestRms) {
+                        bestRms = rms;
+                        bestIdx = pos + kRmsWin / 2;
+                    }
+                }
+                return bestIdx;
+            }
+            return center;
+        }
+    }
+
     return FindBestAudioCutPoint(pcm16k, ratio);
 }
 
@@ -1360,6 +1436,53 @@ void LiveSubtitleService::EmitRecognizedSegment(uint64_t segId,
     }
 }
 
+std::string LiveSubtitleService::ResolveAsrLangHint(const IAsrEngine* asrEngine,
+                                                    const SubtitleSessionOptions& opts,
+                                                    size_t audioSamples,
+                                                    bool isFinal) {
+    if (opts.sourceLang != LanguageCode::AutoDetect) {
+        return LanguageHelper::GetCodeName(opts.sourceLang);
+    }
+    // 仅对 Cohere 引擎启用短片段 (<4s) 语种惯性锁定；SenseVoiceSmall 严格保持原 "auto" 行为不变
+    if (!asrEngine || asrEngine->GetEngineName().find("Cohere") == std::string::npos) {
+        return "auto";
+    }
+
+    std::lock_guard<std::mutex> lock(m_stickyLangMutex);
+    if (m_stickyCohereLang.empty()) {
+        return "auto";
+    }
+    // 长句 (>= 4s) 或每 5 条定稿放开一次 auto 探测，自动感知语种切换
+    if (audioSamples >= 16000 * 4) {
+        return "auto";
+    }
+    if (isFinal && m_cohereFinalCountSinceProbe >= 5) {
+        m_cohereFinalCountSinceProbe = 0;
+        return "auto";
+    }
+    return m_stickyCohereLang;
+}
+
+void LiveSubtitleService::RecordDetectedLangForCohere(const IAsrEngine* asrEngine,
+                                                      const std::string& detectedLang,
+                                                      size_t audioSamples,
+                                                      bool isFinal) {
+    if (!asrEngine || asrEngine->GetEngineName().find("Cohere") == std::string::npos) {
+        return;
+    }
+    if (detectedLang.empty() || detectedLang == "nospeech") {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_stickyLangMutex);
+    if (isFinal) {
+        ++m_cohereFinalCountSinceProbe;
+    }
+    // 仅由定稿句或 >= 2.5s 的较长预览更新语种惯性，防止极短误判污染缓存
+    if (isFinal || audioSamples >= 16000 * 25 / 10) {
+        m_stickyCohereLang = detectedLang;
+    }
+}
+
 void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
     if (job.audio.size() < 8000 || job.segId <= m_latestFinalizedSegId.load(std::memory_order_acquire)) {
         return;
@@ -1376,11 +1499,12 @@ void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
         opts = m_options;
     }
 
-    std::string langHint = LanguageHelper::GetCodeName(opts.sourceLang);
+    std::string langHint = ResolveAsrLangHint(asrEngine.get(), opts, job.audio.size(), false);
     AsrResult asr = asrEngine->Transcribe(job.audio.data(), job.audio.size(), 16000, langHint);
     if (!asr.success || asr.text.empty() || m_stopRequested.load(std::memory_order_acquire)) {
         return;
     }
+    RecordDetectedLangForCohere(asrEngine.get(), asr.detectedLanguage, job.audio.size(), false);
 
     // 若本句在推理期间已被 VAD 定稿，丢弃过期预览避免倒退
     if (job.segId <= m_latestFinalizedSegId.load(std::memory_order_acquire)) {
@@ -1395,7 +1519,8 @@ void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
             completedText.pop_back();
         }
 
-        size_t cutSample = FindBestAudioCutPointWithSpans(job.audio, splitPos, asr.text.size(), asr.tokenSpans);
+        size_t cutSample = FindBestAudioCutPointWithSpans(
+            job.audio, splitPos, asr.text.size(), asr.tokenSpans, asr.boundaryTimesMs);
         uint64_t newSegId = m_nextSegmentId.fetch_add(1, std::memory_order_relaxed);
         m_latestFinalizedSegId.store(job.segId, std::memory_order_release);
 
@@ -1480,11 +1605,12 @@ void LiveSubtitleService::FinalizeSegment(uint64_t segId, std::vector<float> aud
         opts = m_options;
     }
 
-    std::string langHint = LanguageHelper::GetCodeName(opts.sourceLang);
+    std::string langHint = ResolveAsrLangHint(asrEngine.get(), opts, audioData.size(), isFinal);
     AsrResult asr = asrEngine->Transcribe(audioData.data(), audioData.size(), 16000, langHint);
     if (!asr.success || asr.text.empty()) {
         return;
     }
+    RecordDetectedLangForCohere(asrEngine.get(), asr.detectedLanguage, audioData.size(), isFinal);
 
     EmitRecognizedSegment(segId, asr.text, asr.detectedLanguage, asr.elapsedMs, isFinal, opts);
 }

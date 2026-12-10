@@ -7,6 +7,7 @@
 #include "core/audio/AudioPlayerService.hpp"
 #include "core/subtitle/LiveSubtitleService.hpp"
 #include "engine/SenseVoiceAsrEngine.hpp"
+#include "engine/CohereAsrEngine.hpp"
 #include "engine/SileroVadEngine.hpp"
 
 #include <cmath>
@@ -472,6 +473,148 @@ TEST_CASE("LiveSubtitleService merge_vad merges short segments and splits senten
         REQUIRE(sentences[1].text == "Second sentence follows!");
         REQUIRE(sentences[1].startMs == 12500);
         REQUIRE(sentences[1].endMs == 15000);
+    }
+}
+
+TEST_CASE("CohereAsrEngine 128-bin Mel frontend, tokenizer decoding, and config persistence", "[Asr][Cohere]") {
+    SECTION("ComputeMelFeatures produces normalized [T, 128] features") {
+        auto wave = MakeSineWave(16000, 440.0, 1.0, 0.25f);
+        std::vector<float> feats;
+        int numFrames = 0;
+        REQUIRE(CohereAsrEngine::ComputeMelFeatures(wave.data(), wave.size(), feats, numFrames));
+        REQUIRE(numFrames == 100);
+        REQUIRE(feats.size() == static_cast<size_t>(numFrames) * 128);
+        bool allFinite = true;
+        for (float v : feats) {
+            if (!std::isfinite(v)) {
+                allFinite = false;
+                break;
+            }
+        }
+        REQUIRE(allFinite);
+    }
+
+    SECTION("DecodeTokenIds handles SentencePiece Metaspace, ByteFallback UTF-8, and language tags") {
+        std::vector<std::string> vocab = {
+            "<unk>", "<|nospeech|>", "<pad>", "<|endoftext|>",
+            "<|en|>", "\xE2\x96\x81Hello", ",", "\xE2\x96\x81world", "!",
+            "<0xE4>", "<0xB8>", "<0xAD>" // UTF-8 bytes for "中"
+        };
+        std::string lang;
+        std::string enText = CohereAsrEngine::DecodeTokenIds({4, 5, 6, 7, 8}, vocab, lang);
+        REQUIRE(lang == "en");
+        REQUIRE(enText == "Hello, world!");
+
+        std::string zhText = CohereAsrEngine::DecodeTokenIds({9, 10, 11}, vocab, lang);
+        REQUIRE(zhText == "\xE4\xB8\xAD");
+
+        std::string noSpeech = CohereAsrEngine::DecodeTokenIds({1, 5}, vocab, lang);
+        REQUIRE(noSpeech.empty());
+    }
+
+    SECTION("ResolveModelFiles reports missing tokenizer/config clearly") {
+        auto tmpDir = std::filesystem::temp_directory_path() / "lingua_alpaca_cohere_missing_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmpDir, ec);
+        std::filesystem::create_directories(tmpDir, ec);
+
+        CohereAsrEngine::ResolvedModelFiles files;
+        std::string err;
+        REQUIRE_FALSE(CohereAsrEngine::ResolveModelFiles(tmpDir.string(), files, err));
+        REQUIRE(err.find("tokenizer.json") != std::string::npos);
+        REQUIRE(err.find("config.json") != std::string::npos);
+
+        std::filesystem::remove_all(tmpDir, ec);
+    }
+
+    SECTION("ConfigManager persists asrEngineType and cohereAsrModelPath independently") {
+        auto tmpCfg = std::filesystem::temp_directory_path() / "lingua_alpaca_cohere_cfg_test.ini";
+        std::error_code ec;
+        std::filesystem::remove(tmpCfg, ec);
+
+        {
+            ConfigManager mgr(tmpCfg.string());
+            std::string cohereDir = "models/my-cohere-nano-ONNX";
+            mgr.SaveAsrConfig("models/sv/model_quant.onnx", "models/vad/model.onnx", 0, 4, 1, &cohereDir);
+        }
+
+        ConfigManager reloaded(tmpCfg.string());
+        AppConfig cfg = reloaded.GetConfig();
+        REQUIRE(cfg.asrEngineType == 1);
+        REQUIRE(cfg.asrModelPath == "models/sv/model_quant.onnx");
+        REQUIRE(cfg.cohereAsrModelPath == "models/my-cohere-nano-ONNX");
+
+        std::filesystem::remove(tmpCfg, ec);
+    }
+
+    SECTION("ExtractWordBoundariesMs detects 10ms word boundary peaks and guides audio cut") {
+        // 100 frames (1000ms), peak at frame 35 (350ms) and frame 72 (720ms)
+        std::vector<float> logits(200, 0.0f);
+        for (size_t f = 0; f < 100; ++f) {
+            logits[f * 2] = 4.0f;     // non-boundary
+            logits[f * 2 + 1] = -4.0f;
+        }
+        logits[35 * 2] = -3.0f; logits[35 * 2 + 1] = 3.0f;
+        logits[72 * 2] = -3.0f; logits[72 * 2 + 1] = 3.0f;
+
+        auto bounds = CohereAsrEngine::ExtractWordBoundariesMs(logits.data(), 100);
+        REQUIRE(bounds.size() == 2);
+        REQUIRE(bounds[0] == 350);
+        REQUIRE(bounds[1] == 720);
+
+        // 2.0s audio with silence valley around 720ms (samples 11200..11840)
+        auto part1 = MakeSineWave(16000, 400.0, 0.70, 0.2f);
+        std::vector<float> valley(640, 0.0f);
+        auto part2 = MakeSineWave(16000, 400.0, 1.26, 0.2f);
+        std::vector<float> pcm;
+        pcm.insert(pcm.end(), part1.begin(), part1.end());
+        pcm.insert(pcm.end(), valley.begin(), valley.end());
+        pcm.insert(pcm.end(), part2.begin(), part2.end());
+
+        // Approx ratio 0.45 (~900ms) snaps to nearest 10ms boundary 720ms (within 450ms) -> valley [11200, 11840]
+        size_t cut = LiveSubtitleService::FindBestAudioCutPointWithSpans(pcm, 18, 40, {}, bounds);
+        REQUIRE(cut >= 10880);
+        REQUIRE(cut <= 12160);
+    }
+}
+
+TEST_CASE("CohereAsrEngine live inference with local ONNX model", "[.][CohereLive]") {
+    const std::string modelDir = "/Users/qizhi/Programs/models/cohere-transcribe-2.0-nano-ONNX";
+    REQUIRE(std::filesystem::exists(modelDir));
+
+    CohereAsrEngine engine;
+    AsrConfig cfg;
+    cfg.modelPath = modelDir;
+    cfg.threads = 4;
+    REQUIRE(engine.Initialize(cfg));
+    REQUIRE(engine.IsLoaded());
+
+    if (std::filesystem::exists("/tmp/cohere_test_en.wav")) {
+        auto enAudio = AudioFileDecoder::DecodeTo16kMono("/tmp/cohere_test_en.wav");
+        REQUIRE(enAudio.success);
+        auto rAuto = engine.Transcribe(enAudio.pcm16k.data(), enAudio.pcm16k.size(), 16000, "auto");
+        WARN("EN (auto) [" << rAuto.elapsedMs << "ms] lang=" << rAuto.detectedLanguage << " text=" << rAuto.text);
+        REQUIRE(rAuto.success);
+        REQUIRE_FALSE(rAuto.text.empty());
+
+        auto rEn = engine.Transcribe(enAudio.pcm16k.data(), enAudio.pcm16k.size(), 16000, "en");
+        WARN("EN (en)   [" << rEn.elapsedMs << "ms] lang=" << rEn.detectedLanguage << " text=" << rEn.text);
+        REQUIRE(rEn.success);
+        REQUIRE_FALSE(rEn.text.empty());
+    }
+
+    if (std::filesystem::exists("/tmp/cohere_test_zh.wav")) {
+        auto zhAudio = AudioFileDecoder::DecodeTo16kMono("/tmp/cohere_test_zh.wav");
+        REQUIRE(zhAudio.success);
+        auto rAuto = engine.Transcribe(zhAudio.pcm16k.data(), zhAudio.pcm16k.size(), 16000, "auto");
+        WARN("ZH (auto) [" << rAuto.elapsedMs << "ms] lang=" << rAuto.detectedLanguage << " text=" << rAuto.text);
+        REQUIRE(rAuto.success);
+        REQUIRE_FALSE(rAuto.text.empty());
+
+        auto rZh = engine.Transcribe(zhAudio.pcm16k.data(), zhAudio.pcm16k.size(), 16000, "zh");
+        WARN("ZH (zh)   [" << rZh.elapsedMs << "ms] lang=" << rZh.detectedLanguage << " text=" << rZh.text);
+        REQUIRE(rZh.success);
+        REQUIRE_FALSE(rZh.text.empty());
     }
 }
 

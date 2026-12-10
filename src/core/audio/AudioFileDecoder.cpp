@@ -9,8 +9,11 @@
 #include <fstream>
 
 #ifdef __APPLE__
+#import <AVFoundation/AVFoundation.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreFoundation/CoreFoundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <Foundation/Foundation.h>
 #elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -132,12 +135,142 @@ DecodedAudio AudioFileDecoder::DecodeWavFallback(const std::string& filePath) {
 
 #ifdef __APPLE__
 
+namespace {
+
+bool DecodeWithAVAssetReader(const std::string& filePath, DecodedAudio& outRes, bool& outNoAudioTrack) {
+    outNoAudioTrack = false;
+    @autoreleasepool {
+        NSString* nsPath = [NSString stringWithUTF8String:filePath.c_str()];
+        if (!nsPath) return false;
+        NSURL* url = [NSURL fileURLWithPath:nsPath];
+        if (!url) return false;
+
+        AVURLAsset* asset = [AVURLAsset URLAssetWithURL:url
+                                                options:@{AVURLAssetPreferPreciseDurationAndTimingKey: @YES}];
+        if (!asset) return false;
+
+        NSArray<AVAssetTrack*>* audioTracks = [asset tracksWithMediaType:AVMediaTypeAudio];
+        if (!audioTracks || audioTracks.count == 0) {
+            NSArray<AVAssetTrack*>* videoTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
+            if (videoTracks && videoTracks.count > 0) {
+                outNoAudioTrack = true;
+                outRes.error = "Video file contains no audio track";
+            }
+            return false;
+        }
+
+        NSError* readerErr = nil;
+        AVAssetReader* reader = [AVAssetReader assetReaderWithAsset:asset error:&readerErr];
+        if (!reader || readerErr) {
+            LOG_WARN("AudioFileDecoder", "AVAssetReader init failed: " +
+                     std::string(readerErr ? readerErr.localizedDescription.UTF8String : "unknown"));
+            return false;
+        }
+
+        NSDictionary* outputSettings = @{
+            AVFormatIDKey: @(kAudioFormatLinearPCM),
+            AVSampleRateKey: @(16000.0),
+            AVNumberOfChannelsKey: @(1),
+            AVLinearPCMBitDepthKey: @(32),
+            AVLinearPCMIsFloatKey: @YES,
+            AVLinearPCMIsBigEndianKey: @NO,
+            AVLinearPCMIsNonInterleaved: @NO
+        };
+
+        AVAssetReaderTrackOutput* output =
+            [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:audioTracks.firstObject
+                                                       outputSettings:outputSettings];
+        if (!output || ![reader canAddOutput:output]) {
+            return false;
+        }
+        output.alwaysCopiesSampleData = NO;
+        [reader addOutput:output];
+
+        if (![reader startReading]) {
+            LOG_WARN("AudioFileDecoder", "AVAssetReader startReading failed: " +
+                     std::string(reader.error ? reader.error.localizedDescription.UTF8String : "unknown"));
+            return false;
+        }
+
+        // 依据时长预分配缓冲区（上限 4 小时以防异常元数据导致过量分配）
+        CMTime dur = [asset duration];
+        if (CMTIME_IS_NUMERIC(dur)) {
+            double durSec = CMTimeGetSeconds(dur);
+            if (durSec > 0.0 && durSec <= 14400.0) {
+                outRes.pcm16k.reserve(static_cast<size_t>(durSec * 16000.0) + 16000);
+            }
+        }
+
+        std::vector<uint8_t> nonContiguousBuf;
+        while (reader.status == AVAssetReaderStatusReading) {
+            @autoreleasepool {
+                CMSampleBufferRef sampleBuffer = [output copyNextSampleBuffer];
+                if (!sampleBuffer) {
+                    break;
+                }
+
+                CMBlockBufferRef blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer);
+                if (blockBuffer) {
+                    size_t lengthAtOffset = 0;
+                    size_t totalLength = 0;
+                    char* dataPtr = nullptr;
+                    OSStatus ptrStatus = CMBlockBufferGetDataPointer(blockBuffer, 0, &lengthAtOffset, &totalLength, &dataPtr);
+                    if (ptrStatus == kCMBlockBufferNoErr && totalLength >= sizeof(float)) {
+                        size_t numFloats = totalLength / sizeof(float);
+                        if (lengthAtOffset >= totalLength && dataPtr != nullptr) {
+                            const float* fPtr = reinterpret_cast<const float*>(dataPtr);
+                            outRes.pcm16k.insert(outRes.pcm16k.end(), fPtr, fPtr + numFloats);
+                        } else {
+                            nonContiguousBuf.resize(totalLength);
+                            if (CMBlockBufferCopyDataBytes(blockBuffer, 0, totalLength, nonContiguousBuf.data()) == kCMBlockBufferNoErr) {
+                                const float* fPtr = reinterpret_cast<const float*>(nonContiguousBuf.data());
+                                outRes.pcm16k.insert(outRes.pcm16k.end(), fPtr, fPtr + numFloats);
+                            }
+                        }
+                    }
+                }
+                CFRelease(sampleBuffer);
+            }
+        }
+
+        if (reader.status != AVAssetReaderStatusCompleted) {
+            LOG_WARN("AudioFileDecoder", "AVAssetReader did not complete (status=" +
+                     std::to_string(static_cast<int>(reader.status)) + "): " +
+                     std::string(reader.error ? reader.error.localizedDescription.UTF8String : "unknown"));
+            outRes.pcm16k.clear();
+            return false;
+        }
+
+        if (outRes.pcm16k.empty()) {
+            return false;
+        }
+
+        outRes.sampleRate = 16000;
+        outRes.durationMs = static_cast<int64_t>((outRes.pcm16k.size() * 1000ULL) / 16000ULL);
+        outRes.success = true;
+        LOG_INFO("AudioFileDecoder", "Decoded audio track via AVFoundation: " + filePath +
+                 " (" + std::to_string(outRes.durationMs) + " ms, " + std::to_string(outRes.pcm16k.size()) + " samples)");
+        return true;
+    }
+}
+
+} // namespace
+
 DecodedAudio AudioFileDecoder::DecodeTo16kMono(const std::string& filePath) {
     DecodedAudio res;
     namespace fs = std::filesystem;
     std::error_code ec;
     if (filePath.empty() || !fs::is_regular_file(fs::u8path(filePath), ec)) {
         res.error = "Audio file not found: " + filePath;
+        return res;
+    }
+
+    // 优先使用 AVFoundation (AVAssetReader)，原生支持从 .mp4/.mov/.m4v 视频中直接抽取音轨以及主流音频格式
+    bool noAudioTrack = false;
+    if (DecodeWithAVAssetReader(filePath, res, noAudioTrack)) {
+        return res;
+    }
+    if (noAudioTrack) {
         return res;
     }
 

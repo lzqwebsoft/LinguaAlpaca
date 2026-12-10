@@ -77,10 +77,12 @@ private:
     void UpdateLayoutStatus();
 
     // 语音识别 (ASR) 与 VAD 模型事件
+    void OnAsrEngineChanged(wxCommandEvent& event);
     void OnBrowseAsrModel(wxCommandEvent& event);
     void OnBrowseVadModel(wxCommandEvent& event);
     void OnSaveAsrConfig(wxCommandEvent& event);
     void OnTestAsrModel(wxCommandEvent& event);
+    void SyncAsrEngineUi();
     void UpdateAsrStatus();
 
     std::shared_ptr<ModelManager> m_modelManager;
@@ -251,9 +253,16 @@ private:
     wxStaticText* m_asrTitleText{nullptr};
     StatusBadge* m_asrStatusBadge{nullptr};
 
+    wxStaticText* m_asrEngineLabel{nullptr};
+    CustomChoice* m_asrEngineChoice{nullptr};
+
     wxStaticText* m_asrPathLabel{nullptr};
     CustomInputBox* m_asrPathCtrl{nullptr};
     CustomButton* m_asrBrowseBtn{nullptr};
+    wxStaticText* m_asrFilesHintText{nullptr};
+    int m_selectedAsrEngine{0};
+    wxString m_cachedSenseVoicePath;
+    wxString m_cachedCoherePath;
 
     wxStaticText* m_vadPathLabel{nullptr};
     CustomInputBox* m_vadPathCtrl{nullptr};
@@ -269,6 +278,7 @@ private:
     wxPanel* m_asrFooterPanel{nullptr};
     wxStaticText* m_asrFooterText{nullptr};
     wxHyperlinkCtrl* m_asrModelLink{nullptr};
+    wxHyperlinkCtrl* m_cohereModelLink{nullptr};
     wxHyperlinkCtrl* m_vadModelLink{nullptr};
 
     // UI Elements - 3. 划词翻译 Group

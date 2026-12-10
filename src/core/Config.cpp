@@ -123,9 +123,16 @@ namespace LinguaAlpaca {
     }
 
     void ConfigManager::SaveAsrConfig(const std::string& asrModelPath, const std::string& vadModelPath,
-                                      int executionProvider, int threads) {
+                                      int executionProvider, int threads,
+                                      int engineType, const std::string* cohereModelPath) {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
+            if (engineType >= 0) {
+                m_config.asrEngineType = (engineType == 1) ? 1 : 0;
+            }
+            if (cohereModelPath != nullptr) {
+                m_config.cohereAsrModelPath = *cohereModelPath;
+            }
             m_config.asrModelPath = asrModelPath;
             m_config.vadModelPath = vadModelPath;
             m_config.asrExecutionProvider = executionProvider;
@@ -284,7 +291,9 @@ namespace LinguaAlpaca {
         }
 
         // 语音识别 (ASR) 与 VAD 模型配置
+        m_config.asrEngineType = fileConfig.ReadLong("/AsrModel/EngineType", 0) == 1 ? 1 : 0;
         m_config.asrModelPath = fileConfig.Read("/AsrModel/Path", ModelPresets::Asr::kDefaultModelPath).ToUTF8().data();
+        m_config.cohereAsrModelPath = fileConfig.Read("/AsrModel/CoherePath", ModelPresets::CohereAsr::kDefaultModelPath).ToUTF8().data();
         m_config.vadModelPath = fileConfig.Read("/AsrModel/VadPath", ModelPresets::Vad::kDefaultModelPath).ToUTF8().data();
         m_config.asrExecutionProvider = fileConfig.ReadLong("/AsrModel/ExecutionProvider", 0);
         m_config.asrThreads = fileConfig.ReadLong("/AsrModel/Threads", 0);
@@ -349,7 +358,9 @@ namespace LinguaAlpaca {
         fileConfig.Write("/Dictionary/Path", wxString::FromUTF8(m_config.dictDirPath));
 
         // 语音识别 (ASR) 与 VAD 模型配置
+        fileConfig.Write("/AsrModel/EngineType", (long)m_config.asrEngineType);
         fileConfig.Write("/AsrModel/Path", wxString::FromUTF8(m_config.asrModelPath));
+        fileConfig.Write("/AsrModel/CoherePath", wxString::FromUTF8(m_config.cohereAsrModelPath));
         fileConfig.Write("/AsrModel/VadPath", wxString::FromUTF8(m_config.vadModelPath));
         fileConfig.Write("/AsrModel/ExecutionProvider", (long)m_config.asrExecutionProvider);
         fileConfig.Write("/AsrModel/Threads", (long)m_config.asrThreads);

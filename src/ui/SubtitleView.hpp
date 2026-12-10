@@ -49,6 +49,7 @@ public:
     void SyncClickThroughState(bool locked);
     void SyncBilingualState(bool bilingual);
     void SyncFontSizeState(int fontSize);
+    void SyncOverlayVisibility(bool visible);
 
 private:
     void InitUI();
@@ -173,6 +174,7 @@ private:
     bool m_bilingual{true};
     bool m_clickThrough{false};
     bool m_isRunning{false};
+    bool m_overlayVisible{false};
     bool m_historyDirty{false};
 
     ThemeBinder m_theme;

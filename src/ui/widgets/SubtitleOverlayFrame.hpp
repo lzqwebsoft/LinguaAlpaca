@@ -36,6 +36,9 @@ public:
     void SetConfigChangedCallback(std::function<void(bool bilingual, int fontSize, bool clickThrough)> cb) {
         m_onConfigChanged = std::move(cb);
     }
+    void SetVisibilityChangedCallback(std::function<void(bool visible)> cb) {
+        m_onVisibilityChanged = std::move(cb);
+    }
 
     bool Show(bool show = true) override;
 
@@ -95,6 +98,7 @@ private:
 
     std::function<void()> m_onToggleListening;
     std::function<void(bool, int, bool)> m_onConfigChanged;
+    std::function<void(bool)> m_onVisibilityChanged;
 
     wxTimer m_silenceTimer;
 

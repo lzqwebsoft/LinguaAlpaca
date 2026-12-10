@@ -60,6 +60,7 @@ private:
     void UpdateRunButtonState(bool running);
     void HandleSubtitleSegment(const SubtitleSegment& seg);
     void RebuildHistoryText();
+    void UpdateHistoryEmptyState();
 
     void OnStartStopClicked(wxCommandEvent& event);
     void OnToggleOverlayClicked(wxCommandEvent& event);
@@ -154,6 +155,7 @@ private:
     CustomButton* m_clearBtn{nullptr};
     wxPanel* m_liveDraftBar{nullptr};
     wxStaticText* m_liveDraftLabel{nullptr};
+    wxStaticText* m_historyEmptyLabel{nullptr};
     TextCtrl* m_historyCtrl{nullptr};
 
     struct SegmentTextSpan {

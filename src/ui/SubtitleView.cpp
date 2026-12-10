@@ -441,6 +441,11 @@ void SubtitleView::InitUI() {
     m_liveDraftBar->SetSizer(draftSizer);
     histSizer->Add(m_liveDraftBar, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10_dip);
 
+    // 空态占位提示标签（macOS 下多行 NSTextView 不支持原生 SetHint，采用纯 wxWidgets 空态标签切换）
+    m_historyEmptyLabel = new wxStaticText(m_historyCard, wxID_ANY, TR("subtitle.history.placeholder"));
+    m_historyEmptyLabel->SetFont(ThemeFont::GetFont(FontRole::Body));
+    m_historyEmptyLabel->SetForegroundColour(palette.textSecondary);
+
     // 历史字幕文本框（缩小卡片外边距，将留白交给 TextCtrl 内部 inset，让圆角高亮卡片拥有舒适内边距与边框）
     m_historyCtrl = new TextCtrl(m_historyCard, wxID_ANY, L"",
                                  wxDefaultPosition, wxDefaultSize,
@@ -448,7 +453,6 @@ void SubtitleView::InitUI() {
     m_historyCtrl->SetFont(ThemeFont::GetFont(FontRole::Body));
     m_historyCtrl->SetBackgroundColour(palette.cardBg);
     m_historyCtrl->SetForegroundColour(palette.textPrimary);
-    m_historyCtrl->SetHint(TR("subtitle.history.placeholder"));
     m_historyCtrl->SetUserScrollCallback([this]() {
         m_lastUserScrollTime = std::chrono::steady_clock::now();
     });
@@ -461,8 +465,10 @@ void SubtitleView::InitUI() {
 
     wxBoxSizer* historyBodyRow = new wxBoxSizer(wxHORIZONTAL);
     historyBodyRow->AddSpacer(4_dip);
+    historyBodyRow->Add(m_historyEmptyLabel, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10_dip);
     historyBodyRow->Add(m_historyCtrl, 1, wxEXPAND | wxRIGHT, 4_dip);
     histSizer->Add(historyBodyRow, 1, wxEXPAND | wxBOTTOM, 6_dip);
+    UpdateHistoryEmptyState();
 
     m_historyCard->SetSizer(histSizer);
     rootSizer->Add(m_historyCard, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, Layout::ContentPadding());
@@ -477,7 +483,7 @@ void SubtitleView::InitUI() {
     m_theme.BindBg(BgRole::Card, false, m_filePickerPanel, m_audioPlayerPanel);
     m_theme.BindText(TextRole::Primary, m_titleText, m_historyTitle);
     m_theme.BindText(TextRole::Secondary, m_audioSourceLabel, m_audioFileLabel, m_audioPlayerLabel,
-                     m_playerCurTimeLabel, m_playerTotalTimeLabel, m_statusText);
+                     m_playerCurTimeLabel, m_playerTotalTimeLabel, m_statusText, m_historyEmptyLabel);
 
     // 多语言绑定
     m_i18n.BindLabel(m_titleText, "subtitle.title");
@@ -507,7 +513,7 @@ void SubtitleView::InitUI() {
     m_i18n.BindLabel(m_copyBtn, "subtitle.btn.copy_all");
     m_i18n.BindLabel(m_exportSrtBtn, "subtitle.btn.export_srt");
     m_i18n.BindLabel(m_clearBtn, "common.clear");
-    m_i18n.BindHint(m_historyCtrl, "subtitle.history.placeholder");
+    m_i18n.BindLabel(m_historyEmptyLabel, "subtitle.history.placeholder");
 
     // 事件绑定
     m_permBtn->Bind(wxEVT_BUTTON, &SubtitleView::OnRequestAudioPermission, this);
@@ -771,6 +777,7 @@ void SubtitleView::ToggleListening() {
                 // 清空上次结果，使当前转写与 SRT 导出严格对应本音频文件
                 m_finalSegments.clear();
                 if (m_historyCtrl) m_historyCtrl->Clear();
+                UpdateHistoryEmptyState();
                 m_fileProgress = 0.02f;
                 if (m_levelMeterPanel) m_levelMeterPanel->Refresh(false);
 
@@ -1297,6 +1304,7 @@ void SubtitleView::RebuildHistoryText() {
     if (!preserveScroll) {
         m_historyCtrl->SetInsertionPointEnd();
     }
+    UpdateHistoryEmptyState();
 
     // 重建文本后恢复当前音频播放位置对应的高亮段落
     int prevHighlight = m_highlightedSegIdx;
@@ -1362,6 +1370,23 @@ void SubtitleView::OnClearHistory(wxCommandEvent& WXUNUSED(event)) {
     m_highlightedSegIdx = -1;
     if (m_historyCtrl) m_historyCtrl->Clear();
     if (m_liveDraftLabel) m_liveDraftLabel->SetLabel(TR("subtitle.draft.idle"));
+    UpdateHistoryEmptyState();
+}
+
+void SubtitleView::UpdateHistoryEmptyState() {
+    bool isEmpty = m_finalSegments.empty();
+    bool changed = false;
+    if (m_historyEmptyLabel && m_historyEmptyLabel->IsShown() != isEmpty) {
+        m_historyEmptyLabel->Show(isEmpty);
+        changed = true;
+    }
+    if (m_historyCtrl && m_historyCtrl->IsShown() != !isEmpty) {
+        m_historyCtrl->Show(!isEmpty);
+        changed = true;
+    }
+    if (changed && m_historyCard) {
+        m_historyCard->Layout();
+    }
 }
 
 void SubtitleView::OnPaintLevelMeter(wxPaintEvent& WXUNUSED(event)) {
@@ -1434,10 +1459,17 @@ void SubtitleView::ApplyLanguage() {
     UpdateRunButtonState(m_isRunning);
     UpdateBadges();
     if (!m_isRunning && m_statusText) {
-        m_statusText->SetLabel(TR("subtitle.status.ready"));
+        bool isFileMode = (m_audioSourceChoice && m_audioSourceChoice->GetSelection() == 2);
+        m_statusText->SetLabel(isFileMode ? TR("subtitle.file.status_ready") : TR("subtitle.status.ready"));
+        m_statusText->Refresh();
     }
     if (!m_isRunning && m_liveDraftLabel) {
         m_liveDraftLabel->SetLabel(TR("subtitle.draft.idle"));
+        m_liveDraftLabel->Refresh();
+        if (m_liveDraftBar) {
+            m_liveDraftBar->Layout();
+            m_liveDraftBar->Refresh();
+        }
     }
     Layout();
     Refresh();

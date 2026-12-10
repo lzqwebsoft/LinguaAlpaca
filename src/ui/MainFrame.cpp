@@ -118,7 +118,14 @@ namespace LinguaAlpaca::UI {
     void MainFrame::ApplyLanguage() {
         wxWindowUpdateLocker lock(this);
         SetTitle(TR("app.title"));
-        m_i18n.Apply(this);
+        m_i18n.Apply();
+        for (ILocalizable* target : std::initializer_list<ILocalizable*>{
+                 m_sidebar, m_textView, m_ocrView, m_subtitleView,
+                 m_dictView, m_logView, m_settingsView}) {
+            if (target) {
+                target->ApplyLanguage();
+            }
+        }
         UpdateMaxButtonState();
         if (m_taskBarIcon) {
             m_taskBarIcon->UpdateLanguage();

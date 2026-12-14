@@ -578,6 +578,79 @@ TEST_CASE("CohereAsrEngine 128-bin Mel frontend, tokenizer decoding, and config 
     }
 }
 
+TEST_CASE("LiveSubtitleService stabilizer, dangling-word guard, conjunction split, and cache key", "[Asr][Subtitle]") {
+    SECTION("EndsWithDanglingWord guards English negations and function words") {
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("I do not"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("This model doesn't "));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("We are going to"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("Looking at the"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("Works well and"));
+        // 中文悬空词与否定词保护
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("我觉得这个方案没有"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("今天我们不"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("我想要找一个非常"));
+        REQUIRE(LiveSubtitleService::EndsWithDanglingWord("这个问题因为"));
+
+        REQUIRE_FALSE(LiveSubtitleService::EndsWithDanglingWord("This model works well"));
+        REQUIRE_FALSE(LiveSubtitleService::EndsWithDanglingWord("I do not agree."));
+        REQUIRE_FALSE(LiveSubtitleService::EndsWithDanglingWord("今天天气很好"));
+        REQUIRE_FALSE(LiveSubtitleService::EndsWithDanglingWord("我觉得没有。"));
+        REQUIRE_FALSE(LiveSubtitleService::EndsWithDanglingWord(""));
+    }
+
+    SECTION("FindSentenceSplitIndex supports early comma split and conjunction split") {
+        // 逗号早切（前缀 >= 12B 且后文 >= 4 非空字符）
+        std::string commaSent = "In this case, we can move fast";
+        size_t pos = LiveSubtitleService::FindSentenceSplitIndex(commaSent, true, false);
+        REQUIRE(pos != std::string::npos);
+        REQUIRE(commaSent.substr(0, pos) == "In this case,");
+
+        // 无标点长句在从属连词前软切（连词留给下一句）
+        std::string conjSent = "We trained this model yesterday because the old one was too slow";
+        REQUIRE(LiveSubtitleService::FindSentenceSplitIndex(conjSent, true, false) == std::string::npos);
+        size_t conjPos = LiveSubtitleService::FindSentenceSplitIndex(conjSent, true, true);
+        REQUIRE(conjPos != std::string::npos);
+        REQUIRE(conjSent.substr(0, conjPos) == "We trained this model yesterday ");
+        REQUIRE(conjSent.substr(conjPos).rfind("because ", 0) == 0);
+
+        // 中文无标点长句在连词前软切
+        std::string zhConjSent = "我们昨天训练了这个模型但是旧版本速度太慢了";
+        size_t zhPos = LiveSubtitleService::FindSentenceSplitIndex(zhConjSent, true, true);
+        REQUIRE(zhPos != std::string::npos);
+        REQUIRE(zhConjSent.substr(0, zhPos) == "我们昨天训练了这个模型");
+        REQUIRE(zhConjSent.substr(zhPos) == "但是旧版本速度太慢了");
+    }
+
+    SECTION("StripBoundaryOverlap deduplicates repeated words across cut boundaries") {
+        REQUIRE(LiveSubtitleService::StripBoundaryOverlap("In this case,", "case, we can move fast") == "we can move fast");
+        REQUIRE(LiveSubtitleService::StripBoundaryOverlap("We trained this model", "this model works great") == "works great");
+        // 不误删长度 < 3 的短词
+        REQUIRE(LiveSubtitleService::StripBoundaryOverlap("go to", "to work now") == "to work now");
+        // 中文双字边界重叠去重
+        REQUIRE(LiveSubtitleService::StripBoundaryOverlap("在这种情况下，", "情况下我们可以继续") == "我们可以继续");
+    }
+
+    SECTION("ComputeCommonPrefixLen respects UTF-8 boundaries") {
+        REQUIRE(LiveSubtitleService::ComputeCommonPrefixLen("hello world", "hello there") == 6);
+        std::string zh1 = "今天天气很好";
+        std::string zh2 = "今天天黑了";
+        // "今天天" = 9 bytes (3 Chinese characters)
+        REQUIRE(LiveSubtitleService::ComputeCommonPrefixLen(zh1, zh2) == 9);
+    }
+
+    SECTION("NormalizeTranslationCacheKey normalizes whitespace, case, and trailing punctuation") {
+        std::string k1 = LiveSubtitleService::NormalizeTranslationCacheKey("  Hello   World ", LanguageCode::Chinese);
+        std::string k2 = LiveSubtitleService::NormalizeTranslationCacheKey("hello world.", LanguageCode::Chinese);
+        std::string k3 = LiveSubtitleService::NormalizeTranslationCacheKey("hello world.", LanguageCode::Japanese);
+        REQUIRE(k1 == k2);
+        REQUIRE(k1 != k3);
+
+        std::string z1 = LiveSubtitleService::NormalizeTranslationCacheKey("你好世界", LanguageCode::English);
+        std::string z2 = LiveSubtitleService::NormalizeTranslationCacheKey("你好世界。", LanguageCode::English);
+        REQUIRE(z1 == z2);
+    }
+}
+
 TEST_CASE("CohereAsrEngine live inference with local ONNX model", "[.][CohereLive]") {
     const std::string modelDir = "/Users/qizhi/Programs/models/cohere-transcribe-2.0-nano-ONNX";
     REQUIRE(std::filesystem::exists(modelDir));

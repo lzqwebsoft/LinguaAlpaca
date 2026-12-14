@@ -49,7 +49,11 @@ SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelMa
                 m_isRunning = running;
                 if (!running) {
                     m_silenceTimer.Stop();
+                    ClearPendingSlot();
                     m_activeSegmentId = 0;
+                    m_activeFinalTime = {};
+                    m_activeFinalReadyTime = {};
+                    m_activeTranslationSkipped = false;
                 }
                 if (IsShown()) {
                     RequestRedraw();
@@ -64,12 +68,22 @@ SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelMa
     });
 
     m_silenceTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+        ClearPendingSlot();
         m_sourceText.clear();
         m_translatedText.clear();
         m_isDraft = false;
+        m_activeTranslationSkipped = false;
+        m_activeFinalTime = {};
+        m_activeFinalReadyTime = {};
         if (IsShown()) {
             UpdateDynamicHeight();
             RequestRedraw();
+        }
+    });
+
+    m_dwellTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+        if (m_pending.hasData) {
+            PromotePendingToActive();
         }
     });
 
@@ -86,6 +100,9 @@ SubtitleOverlayFrame::SubtitleOverlayFrame(std::shared_ptr<ModelManager> modelMa
 SubtitleOverlayFrame::~SubtitleOverlayFrame() {
     if (m_silenceTimer.IsRunning()) {
         m_silenceTimer.Stop();
+    }
+    if (m_dwellTimer.IsRunning()) {
+        m_dwellTimer.Stop();
     }
     if (m_langCallbackId != 0) {
         I18nManager::GetInstance().RemoveLanguageChangedCallback(m_langCallbackId);
@@ -214,6 +231,7 @@ bool SubtitleOverlayFrame::Show(bool show) {
         if (m_silenceTimer.IsRunning()) {
             m_silenceTimer.Stop();
         }
+        ClearPendingSlot();
     }
     if (m_onVisibilityChanged) {
         m_onVisibilityChanged(show);
@@ -248,36 +266,158 @@ void SubtitleOverlayFrame::SetClickThrough(bool locked) {
     }
 }
 
+void SubtitleOverlayFrame::ClearPendingSlot() {
+    if (m_dwellTimer.IsRunning()) {
+        m_dwellTimer.Stop();
+    }
+    m_pending = {};
+}
+
+void SubtitleOverlayFrame::PromotePendingToActive() {
+    if (m_dwellTimer.IsRunning()) {
+        m_dwellTimer.Stop();
+    }
+    if (!m_pending.hasData) {
+        return;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    m_activeSegmentId = m_pending.segId;
+    m_sourceText = m_pending.sourceText;
+    m_translatedText = m_pending.translatedText;
+    m_isDraft = !m_pending.isFinal;
+    m_activeTranslationSkipped = m_pending.translationSkipped;
+    m_activeFinalTime = m_pending.isFinal ? now : std::chrono::steady_clock::time_point{};
+    bool ready = m_pending.isFinal &&
+                 (!m_bilingual || m_pending.translationSkipped || !m_pending.translatedText.IsEmpty());
+    m_activeFinalReadyTime = ready ? now : std::chrono::steady_clock::time_point{};
+    m_pending = {};
+
+    if (IsShown()) {
+        m_silenceTimer.StartOnce(6000);
+        UpdateDynamicHeight();
+        RequestRedraw();
+    }
+}
+
+int64_t SubtitleOverlayFrame::ComputeAdaptiveDwellMs() const {
+    const wxString& primary = (m_bilingual && !m_translatedText.IsEmpty()) ? m_translatedText : m_sourceText;
+    double readingUnits = 0.0;
+    for (wxUniChar ch : primary) {
+        if (ch.GetValue() > 0x7F) {
+            readingUnits += 1.0; // 中/日/韩等表意字符按 1 阅读单位计
+        } else if (ch != ' ' && ch != '\t' && ch != '\n') {
+            readingUnits += 0.45; // 英文按约 2.2 字符折合 1 阅读单位
+        }
+    }
+    int64_t ms = 600 + static_cast<int64_t>(std::llround(readingUnits * 45.0));
+    return std::clamp<int64_t>(ms, 750, 1800);
+}
+
 void SubtitleOverlayFrame::HandleSegment(const SubtitleSegment& seg) {
-    // 严格忽略早于当前句 ID 的延迟到达结果，防止前一句译文回闪覆盖正在说的新句
+    constexpr int64_t kMinDwellReadySwapMs = 550;   // 当新句也已定稿且译文就绪时的最小保底逗留
+    constexpr int64_t kWaitActiveTransMs = 800;     // 上一句刚定稿等待译文到达的短保护窗
+    constexpr int64_t kPendingTransGraceMs = 300;   // 双语模式下等待新句首段译文的短暂缓冲，避免译文区闪白
+
+    // 严格忽略早于当前展示句 ID 的过期帧，防止历史旧句回闪
     if (seg.id < m_activeSegmentId) {
         return;
     }
 
-    if (seg.id > m_activeSegmentId) {
-        m_activeSegmentId = seg.id;
-        m_sourceText = wxString::FromUTF8(seg.sourceText);
-        // 双语模式下，若新句草稿译文尚未返回，短暂保留上一句译文避免译文区闪烁空白；
-        // 定稿到达或新句译文首 token 到达时立即切换
-        if (!seg.translatedText.empty()) {
-            m_translatedText = wxString::FromUTF8(seg.translatedText);
-        } else if (!m_bilingual || seg.isFinal || seg.translationSkipped) {
-            m_translatedText.clear();
-        }
-    } else {
+    auto now = std::chrono::steady_clock::now();
+
+    // 1. 同句原地更新（即使 m_pending 已有新句蓄力，依然允许当前定稿补全刚到达的译文）
+    if (seg.id == m_activeSegmentId) {
         if (!seg.sourceText.empty()) {
             m_sourceText = wxString::FromUTF8(seg.sourceText);
         }
         if (!seg.translatedText.empty()) {
             m_translatedText = wxString::FromUTF8(seg.translatedText);
         }
-    }
-    m_isDraft = !seg.isFinal;
+        if (seg.isFinal) {
+            if (m_isDraft || m_activeFinalTime == std::chrono::steady_clock::time_point{}) {
+                m_activeFinalTime = now;
+            }
+            m_isDraft = false;
+        }
+        m_activeTranslationSkipped = seg.translationSkipped;
+        bool activeNowReady = !m_isDraft &&
+                              (!m_bilingual || m_activeTranslationSkipped || !m_translatedText.IsEmpty());
+        if (activeNowReady && m_activeFinalReadyTime == std::chrono::steady_clock::time_point{}) {
+            m_activeFinalReadyTime = now;
+        }
 
-    if (IsShown()) {
-        m_silenceTimer.StartOnce(6000);
-        UpdateDynamicHeight();
-        RequestRedraw();
+        if (IsShown()) {
+            m_silenceTimer.StartOnce(6000);
+            // 流式译文中间帧禁止窗口收缩，彻底消除重译过程中的上下抽动
+            UpdateDynamicHeight(!seg.isTranslationPartial);
+            RequestRedraw();
+        }
+        return;
+    }
+
+    // 2. 新句到来 (seg.id > m_activeSegmentId)：先合入 Pending 预备槽
+    if (m_pending.hasData && m_pending.segId == seg.id) {
+        if (!seg.sourceText.empty()) {
+            m_pending.sourceText = wxString::FromUTF8(seg.sourceText);
+        }
+        if (!seg.translatedText.empty()) {
+            m_pending.translatedText = wxString::FromUTF8(seg.translatedText);
+        }
+        if (seg.isFinal) {
+            m_pending.isFinal = true;
+        }
+        m_pending.translationSkipped = seg.translationSkipped;
+    } else if (!m_pending.hasData || seg.id > m_pending.segId) {
+        m_pending.hasData = true;
+        m_pending.segId = seg.id;
+        m_pending.sourceText = wxString::FromUTF8(seg.sourceText);
+        m_pending.translatedText = wxString::FromUTF8(seg.translatedText);
+        m_pending.isFinal = seg.isFinal;
+        m_pending.translationSkipped = seg.translationSkipped;
+        m_pending.firstSeenTime = now;
+    } else {
+        return;
+    }
+
+    // 3. 判定 Active 槽是否处于自适应 Min-Dwell 最小逗留保护期
+    bool activeInDwell = false;
+    int64_t dwellElapsedMs = 0;
+    int64_t dwellTargetMs = ComputeAdaptiveDwellMs();
+
+    if (m_activeSegmentId != 0 && !m_isDraft) {
+        if (m_activeFinalReadyTime != std::chrono::steady_clock::time_point{}) {
+            dwellElapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_activeFinalReadyTime).count();
+            activeInDwell = (dwellElapsedMs < dwellTargetMs);
+        } else if (m_bilingual && !m_activeTranslationSkipped &&
+                   m_activeFinalTime != std::chrono::steady_clock::time_point{}) {
+            // 上一句刚定稿、译文正在路上：短暂保护避免被新草稿抢占丢掉上一句译文
+            dwellElapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_activeFinalTime).count();
+            dwellTargetMs = kWaitActiveTransMs;
+            activeInDwell = (dwellElapsedMs < kWaitActiveTransMs);
+        }
+    }
+
+    bool pendingReadySwap = m_pending.isFinal &&
+                            (!m_bilingual || m_pending.translationSkipped || !m_pending.translatedText.IsEmpty());
+
+    // 4. 若 Active 刚满逗留期但 Pending 在双语模式下尚无译文，再给 300ms 缓冲等首段译文到达
+    bool waitPendingTrans = false;
+    int64_t pendingGraceRemainMs = 0;
+    if (!activeInDwell && m_bilingual && !m_translatedText.IsEmpty() &&
+        !m_pending.isFinal && !m_pending.translationSkipped && m_pending.translatedText.IsEmpty()) {
+        int64_t pendingAgeMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_pending.firstSeenTime).count();
+        if (pendingAgeMs < kPendingTransGraceMs) {
+            waitPendingTrans = true;
+            pendingGraceRemainMs = kPendingTransGraceMs - pendingAgeMs;
+        }
+    }
+
+    if ((!activeInDwell && !waitPendingTrans) || (pendingReadySwap && dwellElapsedMs >= kMinDwellReadySwapMs)) {
+        PromotePendingToActive();
+    } else if (IsShown() && !m_dwellTimer.IsRunning()) {
+        int64_t remainMs = activeInDwell ? (dwellTargetMs - dwellElapsedMs) : pendingGraceRemainMs;
+        m_dwellTimer.StartOnce(static_cast<int>(std::max<int64_t>(50, remainMs)));
     }
 }
 
@@ -485,7 +625,7 @@ void SubtitleOverlayFrame::EnsureTextLayoutCache(wxGraphicsContext& gc, double m
     }
 }
 
-void SubtitleOverlayFrame::UpdateDynamicHeight() {
+void SubtitleOverlayFrame::UpdateDynamicHeight(bool allowShrink) {
     wxSize sz = GetClientSize();
     if (sz.x <= 0) return;
 
@@ -514,6 +654,9 @@ void SubtitleOverlayFrame::UpdateDynamicHeight() {
     // 上下对称留白（悬停工具栏采用 Z 轴浮层叠绘，不挤占文本区高度）
     int desiredH = static_cast<int>(std::ceil(totalTextH + 36.0_dip));
     int clampedH = std::clamp(desiredH, 84_dip, 320_dip);
+    if (!allowShrink && clampedH < sz.y) {
+        clampedH = sz.y;
+    }
 
     if (std::abs(sz.y - clampedH) > 4) {
         // 以底边为锚点向上平滑增高/收缩，避免字幕条冲出屏幕底部

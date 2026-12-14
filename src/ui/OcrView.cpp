@@ -165,8 +165,7 @@ void OcrView::InitUI() {
                 int drawX = pad + (availW - drawW) / 2;
                 int drawY = pad + (availH - drawH) / 2;
 
-                if (!m_cachedDisplayBmp.IsOk() || m_cachedDrawW != drawW || m_cachedDrawH != drawH ||
-                    m_cachedDisplayPage != m_pdfCurrentPage || m_cachedImagePath != m_loadedImagePath) {
+                if (!m_cachedDisplayBmp.IsOk() || m_cachedDrawW != drawW || m_cachedDrawH != drawH || m_cachedDisplayPage != m_pdfCurrentPage || m_cachedImagePath != m_loadedImagePath) {
                     wxImage scaledImg = m_loadedImage;
                     scaledImg.Rescale(drawW, drawH, wxIMAGE_QUALITY_HIGH);
                     m_cachedDisplayBmp = wxBitmap(scaledImg);
@@ -408,7 +407,7 @@ void OcrView::InitUI() {
             wxString targetFile = localPath;
             if (!wxFileExists(targetFile)) {
                 if (!m_lastOutputDir.IsEmpty()) {
-                    wxString candidate = m_lastOutputDir + "/" + localPath;
+                    wxString candidate = m_lastOutputDir + wxFileName::GetPathSeparator() + localPath;
 #ifdef _WIN32
                     candidate.Replace("/", "\\");
 #endif
@@ -419,7 +418,8 @@ void OcrView::InitUI() {
             }
             if (!wxFileExists(targetFile) && !m_loadedImagePath.IsEmpty()) {
                 wxFileName docFn(m_loadedImagePath);
-                wxString candidate = docFn.GetPath() + "/" + docFn.GetName() + "/" + localPath;
+                const wxUniChar sep = wxFileName::GetPathSeparator();
+                wxString candidate = docFn.GetPath() + sep + docFn.GetName() + sep + localPath;
 #ifdef _WIN32
                 candidate.Replace("/", "\\");
 #endif
@@ -511,25 +511,19 @@ void OcrView::InitUI() {
     m_stopBtn->SetIcon(SVG::STOP, dip(16, 16), *wxWHITE);
     m_stopBtn->Hide();
 
-    m_enableTranslateCheck = new CustomButton(this, wxID_ANY,
-                                              TR_FMT("ocr.opt.bilingual", ModelPresets::Translation::kShortName),
-                                              ButtonStyle::CheckBox);
+    m_enableTranslateCheck = new CustomButton(this, wxID_ANY, TR_FMT("ocr.opt.bilingual", ModelPresets::Translation::kShortName), ButtonStyle::CheckBox);
     m_enableTranslateCheck->SetValue(false);
     m_enableTranslateCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_enableTranslateCheck->SetForegroundColour(palette.textPrimary);
     m_enableTranslateCheck->SetToolTip(TR("ocr.opt.bilingual_tip"));
-    m_enableTranslateCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) {
-        PersistDocumentConfigOption("translate_enabled", ev.IsChecked());
-    });
+    m_enableTranslateCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) { PersistDocumentConfigOption("translate_enabled", ev.IsChecked()); });
 
     m_fastTextModeCheck = new CustomButton(this, wxID_ANY, TR("ocr.opt.fast_text"), ButtonStyle::CheckBox);
     m_fastTextModeCheck->SetValue(false);
     m_fastTextModeCheck->SetFont(ThemeFont::GetFont(FontRole::Control));
     m_fastTextModeCheck->SetForegroundColour(palette.textPrimary);
     m_fastTextModeCheck->SetToolTip(TR("ocr.opt.fast_text_tip"));
-    m_fastTextModeCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) {
-        PersistDocumentConfigOption("fast_text_mode", ev.IsChecked());
-    });
+    m_fastTextModeCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& ev) { PersistDocumentConfigOption("fast_text_mode", ev.IsChecked()); });
 
     m_openFolderBtn = new CustomButton(this, wxID_ANY, TR("ocr.btn.open_output_dir"), ButtonStyle::Secondary, wxDefaultPosition, dip(165, 42));
     m_openFolderBtn->SetIcon(SVG::FOLDER_OPEN, dip(16, 16), palette.textPrimary);
@@ -696,9 +690,7 @@ void OcrView::UpdateTheme() {
 }
 
 void OcrView::OpenImageDialog() {
-    wxFileDialog openFileDialog(this, TR("ocr.dlg.select_doc"), "", "",
-                                TR("ocr.dlg.file_filter"),
-                                wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog openFileDialog(this, TR("ocr.dlg.select_doc"), "", "", TR("ocr.dlg.file_filter"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 
     if (openFileDialog.ShowModal() == wxID_OK) {
         LoadImageFile(openFileDialog.GetPath());
@@ -917,7 +909,7 @@ void OcrView::LoadImageFile(const wxString& filePath) {
     m_isPdfDoc = PdfHelper::IsPdfFile(filePath.ToUTF8().data());
 
     wxFileName docFn(filePath);
-    m_lastOutputDir = docFn.GetPath() + "/" + docFn.GetName();
+    m_lastOutputDir = docFn.GetPath() + wxFileName::GetPathSeparator() + docFn.GetName();
 
     ClearPageCache();
     m_cachedDisplayBmp = wxNullBitmap;
@@ -934,13 +926,7 @@ void OcrView::LoadImageFile(const wxString& filePath) {
             PutPageCache(0, m_loadedImage);
             if (m_pdfTotalPages > 1) {
                 std::lock_guard<std::mutex> lock(m_workerMutex);
-                m_pendingTask = WorkerTask{
-                    filePath.ToUTF8().data(),
-                    1,
-                    0,
-                    1000,
-                    true
-                };
+                m_pendingTask = WorkerTask{filePath.ToUTF8().data(), 1, 0, 1000, true};
                 m_workerCv.notify_one();
             }
         }
@@ -978,8 +964,9 @@ void OcrView::PersistDocumentConfigOption(const char* key, bool value) {
 
     wxFileName docFn(m_loadedImagePath);
     std::string baseDocName = docFn.GetName().ToUTF8().data();
-    wxString outDir = docFn.GetPath() + "/" + wxString::FromUTF8(baseDocName);
-    wxString jsonPath = outDir + "/" + wxString::FromUTF8(baseDocName) + ".json";
+    const wxUniChar sep = wxFileName::GetPathSeparator();
+    wxString outDir = docFn.GetPath() + sep + wxString::FromUTF8(baseDocName);
+    wxString jsonPath = outDir + sep + wxString::FromUTF8(baseDocName) + ".json";
     if (!wxFileExists(jsonPath))
         return;
 
@@ -993,7 +980,8 @@ void OcrView::PersistDocumentConfigOption(const char* key, bool value) {
             std::ofstream out(std::string(jsonPath.ToUTF8().data()), std::ios::binary);
             out << j.dump(2);
         }
-    } catch (...) {}
+    } catch (...) {
+    }
 }
 
 bool OcrView::CheckAndPromptResume(const wxString& filePath) {
@@ -1001,8 +989,8 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
         return false;
 
     wxFileName docFn(filePath);
-    std::string baseDocName = docFn.GetName().ToUTF8().data();
-    std::string outDir = std::string(docFn.GetPath().ToUTF8().data()) + "/" + baseDocName;
+    wxString outDirWx = docFn.GetPath() + wxFileName::GetPathSeparator() + docFn.GetName();
+    std::string outDir = outDirWx.ToUTF8().data();
 
     auto resumeInfo = DocumentPipeline::CheckResumeInfo(filePath.ToUTF8().data(), outDir);
     if (!resumeInfo.hasResumeData) {
@@ -1084,10 +1072,7 @@ bool OcrView::CheckAndPromptResume(const wxString& filePath) {
                 m_resultCard->SetCharacterCount(cleanMd.size());
             }
             if (m_progressPanel) {
-                m_progressPanel->SetProgress(
-                    fullyDone, total, pct,
-                    TR_FMT("ocr.resume.restored_progress", fullyDone, total, targetPage)
-                );
+                m_progressPanel->SetProgress(fullyDone, total, pct, TR_FMT("ocr.resume.restored_progress", fullyDone, total, targetPage));
             }
             if (m_openFolderBtn) {
                 m_openFolderBtn->Show();
@@ -1179,9 +1164,7 @@ void OcrView::StartRenderWorker() {
             WorkerTask task;
             {
                 std::unique_lock<std::mutex> lock(m_workerMutex);
-                m_workerCv.wait(lock, [this]() {
-                    return m_workerStop || m_pendingTask.has_value();
-                });
+                m_workerCv.wait(lock, [this]() { return m_workerStop || m_pendingTask.has_value(); });
 
                 if (m_workerStop) {
                     break;
@@ -1219,13 +1202,7 @@ void OcrView::StartRenderWorker() {
                         alreadyCached = (m_pdfPageCache.find(nextP) != m_pdfPageCache.end());
                     }
                     if (nextP < m_pdfTotalPages && !alreadyCached) {
-                        m_pendingTask = WorkerTask{
-                            task.filePath,
-                            nextP,
-                            0,
-                            task.targetWidth,
-                            true
-                        };
+                        m_pendingTask = WorkerTask{task.filePath, nextP, 0, task.targetWidth, true};
                     }
                 }
             }
@@ -1294,13 +1271,7 @@ void OcrView::RequestPdfPageAsync(int page) {
     uint64_t reqId = ++m_pdfRenderRequestId;
     {
         std::lock_guard<std::mutex> lock(m_workerMutex);
-        m_pendingTask = WorkerTask{
-            m_loadedImagePath.ToUTF8().data(),
-            clampedPage,
-            reqId,
-            1000,
-            false
-        };
+        m_pendingTask = WorkerTask{m_loadedImagePath.ToUTF8().data(), clampedPage, reqId, 1000, false};
     }
     m_workerCv.notify_one();
 }
@@ -1309,7 +1280,7 @@ void OcrView::OpenOutputDir() {
     if (m_lastOutputDir.IsEmpty()) {
         if (!m_loadedImagePath.IsEmpty()) {
             wxFileName fn(m_loadedImagePath);
-            m_lastOutputDir = fn.GetPath() + "/" + fn.GetName();
+            m_lastOutputDir = fn.GetPath() + wxFileName::GetPathSeparator() + fn.GetName();
         }
     }
     if (m_lastOutputDir.IsEmpty() || !wxDirExists(m_lastOutputDir)) {
@@ -1344,14 +1315,7 @@ void OcrView::ExportToHtml() {
         defaultDir = wxFileName(m_loadedImagePath).GetPath();
     }
 
-    wxFileDialog saveFileDialog(
-        this,
-        TR("ocr.export.dialog_title"),
-        defaultDir,
-        defaultFileName,
-        TR("ocr.export.file_filter"),
-        wxFD_SAVE | wxFD_OVERWRITE_PROMPT
-    );
+    wxFileDialog saveFileDialog(this, TR("ocr.export.dialog_title"), defaultDir, defaultFileName, TR("ocr.export.file_filter"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 
     if (saveFileDialog.ShowModal() == wxID_CANCEL) {
         return;
@@ -1363,7 +1327,7 @@ void OcrView::ExportToHtml() {
     std::string baseDir = std::string(m_lastOutputDir.ToUTF8().data());
     if (baseDir.empty() && !m_loadedImagePath.IsEmpty()) {
         wxFileName fn(m_loadedImagePath);
-        baseDir = std::string((fn.GetPath() + "/" + fn.GetName()).ToUTF8().data());
+        baseDir = std::string((fn.GetPath() + wxFileName::GetPathSeparator() + fn.GetName()).ToUTF8().data());
     }
 
     wxString preRenderedHtml;
@@ -1371,21 +1335,11 @@ void OcrView::ExportToHtml() {
         preRenderedHtml = m_resultCard->GetRenderedHtml();
     }
 
-    bool success = HtmlExporter::ExportToStandaloneHtml(
-        std::string(textToExport.ToUTF8().data()),
-        baseDir,
-        std::string(savePath.ToUTF8().data()),
-        std::string(docTitle.ToUTF8().data()),
-        std::string(preRenderedHtml.ToUTF8().data())
-    );
+    bool success = HtmlExporter::ExportToStandaloneHtml(std::string(textToExport.ToUTF8().data()), baseDir, std::string(savePath.ToUTF8().data()), std::string(docTitle.ToUTF8().data()),
+                                                        std::string(preRenderedHtml.ToUTF8().data()));
 
     if (success) {
-        int res = wxMessageBox(
-            TR_FMT("ocr.export.success_msg", savePath),
-            TR("ocr.export.success_title"),
-            wxYES_NO | wxICON_INFORMATION,
-            this
-        );
+        int res = wxMessageBox(TR_FMT("ocr.export.success_msg", savePath), TR("ocr.export.success_title"), wxYES_NO | wxICON_INFORMATION, this);
         if (res == wxYES) {
             wxLaunchDefaultApplication(savePath);
         }
@@ -1438,7 +1392,7 @@ bool OcrView::PasteImageFromClipboard() {
 
         if (!filePath.IsEmpty()) {
             wxFileName docFn(filePath);
-            m_lastOutputDir = docFn.GetPath() + "/" + docFn.GetName();
+            m_lastOutputDir = docFn.GetPath() + wxFileName::GetPathSeparator() + docFn.GetName();
         }
 
         if (m_progressPanel) {
@@ -1477,8 +1431,7 @@ void OcrView::ShowDropzoneContextMenu(const wxPoint& pos) {
         case 1001:
             if (!PasteImageFromClipboard()) {
 #ifdef __APPLE__
-                wxMessageBox(TR("ocr.msg.clipboard_empty_mac"),
-                             TR("common.tip"), wxOK | wxICON_INFORMATION, this);
+                wxMessageBox(TR("ocr.msg.clipboard_empty_mac"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
 #else
                 wxMessageBox(TR("ocr.msg.clipboard_empty_win"),
                              TR("common.tip"), wxOK | wxICON_INFORMATION, this);
@@ -1607,7 +1560,7 @@ void OcrView::OnRecognizeClicked(wxCommandEvent& WXUNUSED(event)) {
                 m_imageFileName = wxFileName(tempPath).GetFullName();
             }
             wxFileName docFn(tempPath);
-            m_lastOutputDir = docFn.GetPath() + "/" + docFn.GetName();
+            m_lastOutputDir = docFn.GetPath() + wxFileName::GetPathSeparator() + docFn.GetName();
         } else {
             wxMessageBox(TR("ocr.msg.temp_save_failed"), TR("common.error"), wxOK | wxICON_ERROR, this);
             return;
@@ -1650,15 +1603,11 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
 
     if (m_progressPanel) {
         if (m_resumeFromPage > 0) {
-            m_progressPanel->SetStarting(TR_FMT(
-                enableTranslate ? "ocr.pipeline.resuming_bilingual" : "ocr.pipeline.resuming",
-                m_resumeFromPage + 1));
+            m_progressPanel->SetStarting(TR_FMT(enableTranslate ? "ocr.pipeline.resuming_bilingual" : "ocr.pipeline.resuming", m_resumeFromPage + 1));
         } else if (fastTextMode) {
-            m_progressPanel->SetStarting(TR(
-                enableTranslate ? "ocr.pipeline.starting_fast_bilingual" : "ocr.pipeline.starting_fast"));
+            m_progressPanel->SetStarting(TR(enableTranslate ? "ocr.pipeline.starting_fast_bilingual" : "ocr.pipeline.starting_fast"));
         } else {
-            m_progressPanel->SetStarting(TR(
-                enableTranslate ? "ocr.pipeline.starting_ocr_bilingual" : "ocr.pipeline.starting_ocr"));
+            m_progressPanel->SetStarting(TR(enableTranslate ? "ocr.pipeline.starting_ocr_bilingual" : "ocr.pipeline.starting_ocr"));
         }
     }
 
@@ -1669,8 +1618,9 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
     // Helper: 真正启动 Pipeline 执行
     auto launchPipeline = [this, docPath, enableTranslate, fastTextMode, totalPages]() {
         wxFileName fn(wxString::FromUTF8(docPath));
-        std::string outDir = std::string(fn.GetPath().ToUTF8().data()) + "/" + std::string(fn.GetName().ToUTF8().data());
-        m_lastOutputDir = wxString::FromUTF8(outDir);
+        wxString outDirWx = fn.GetPath() + wxFileName::GetPathSeparator() + fn.GetName();
+        std::string outDir = outDirWx.ToUTF8().data();
+        m_lastOutputDir = outDirWx;
 
         auto pipeline = m_modelManager->GetDocumentPipeline();
         if (!pipeline) {
@@ -1684,15 +1634,20 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
         DocProgressCallback onProgress = BindUi([this](int curPage, int totalPages, std::string stageDesc, std::string currentMd) {
             int displayPage = curPage + 1;
             int percent = 0;
+            const bool isRasterizing = (stageDesc.find("光栅化") != std::string::npos || stageDesc.find("Rasteriz") != std::string::npos);
+            const bool isLayout = (stageDesc.find("版面分析") != std::string::npos || stageDesc.find("layout") != std::string::npos || stageDesc.find("Layout") != std::string::npos);
+            const bool isFastText = (stageDesc.find("极速文本提取") != std::string::npos || stageDesc.find("Fast text") != std::string::npos);
+            const bool isOcr = (stageDesc.find("识别") != std::string::npos || stageDesc.find("Recogniz") != std::string::npos || stageDesc.find("recognition") != std::string::npos);
+
             if (totalPages <= 1) {
                 // 单页图像模式
-                if (stageDesc.find("光栅化") != std::string::npos)
+                if (isRasterizing)
                     percent = 15;
-                else if (stageDesc.find("版面分析") != std::string::npos)
+                else if (isLayout)
                     percent = 35;
-                else if (stageDesc.find("极速文本提取") != std::string::npos)
+                else if (isFastText)
                     percent = 80;
-                else if (stageDesc.find("识别") != std::string::npos) {
+                else if (isOcr) {
                     int elIdx = 0, elTotal = 0;
                     const char* s = strchr(stageDesc.c_str(), '(');
                     if (s && sscanf(s, "(%d/%d)", &elIdx, &elTotal) == 2 && elTotal > 0) {
@@ -1706,13 +1661,13 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
             } else {
                 // 多页 PDF 模式
                 double pageFraction = 0.2;
-                if (stageDesc.find("光栅化") != std::string::npos)
+                if (isRasterizing)
                     pageFraction = 0.1;
-                else if (stageDesc.find("版面分析") != std::string::npos)
+                else if (isLayout)
                     pageFraction = 0.35;
-                else if (stageDesc.find("极速文本提取") != std::string::npos)
+                else if (isFastText)
                     pageFraction = 0.85;
-                else if (stageDesc.find("识别") != std::string::npos) {
+                else if (isOcr) {
                     int elIdx = 0, elTotal = 0;
                     const char* s = strchr(stageDesc.c_str(), '(');
                     if (s && sscanf(s, "(%d/%d)", &elIdx, &elTotal) == 2 && elTotal > 0) {
@@ -1734,7 +1689,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
             // 2. 接收 Markdown 结果并进行智能平滑节流
             auto now = std::chrono::steady_clock::now();
             uint64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-            bool isPageDone = (stageDesc.find("页解析完成") != std::string::npos);
+            bool isPageDone = (stageDesc.find("页解析完成") != std::string::npos || stageDesc.find("parsed") != std::string::npos);
             bool isTextModified = (!currentMd.empty() && currentMd != m_lastRenderedMarkdown);
             bool shouldRender = false;
 
@@ -1788,13 +1743,9 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                 if (m_recognizeBtn) {
                     m_recognizeBtn->SetLabel(TR("ocr.btn.restart"));
                 }
-                wxMessageBox(
-                    TR_FMT("ocr.msg.complete_body",
-                           enableTranslate ? TR("ocr.msg.complete_bilingual_suffix") : wxString(),
-                           m_lastOutputDir,
-                           enableTranslate ? TR("ocr.msg.complete_bilingual_note") : wxString()),
-                    TR("ocr.msg.complete_title"), wxOK | wxICON_INFORMATION, this
-                );
+                wxMessageBox(TR_FMT("ocr.msg.complete_body", enableTranslate ? TR("ocr.msg.complete_bilingual_suffix") : wxString(), m_lastOutputDir,
+                                    enableTranslate ? TR("ocr.msg.complete_bilingual_note") : wxString()),
+                             TR("ocr.msg.complete_title"), wxOK | wxICON_INFORMATION, this);
             } else {
                 // 中断或失败状态完全由独立进度组件展示，彻底避免冲掉 m_resultCard 识别结果
                 m_lastRenderedMarkdown = fullMd;
@@ -1831,7 +1782,8 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
                         }
                         fullyDone = (std::max)(0, targetPage - 1);
                     }
-                } catch (...) {}
+                } catch (...) {
+                }
 
                 int total = m_pdfTotalPages > 0 ? m_pdfTotalPages : 1;
                 if (targetPage > 0 && targetPage <= total) {
@@ -1848,8 +1800,7 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
 
                 if (error == "用户已取消解析" || error == TR_STD("pipeline.cancelled")) {
                     if (m_progressPanel) {
-                        m_progressPanel->SetCancelled(fullyDone > 0 ? fullyDone : (m_pdfCurrentPage + 1), total,
-                                                      TR("ocr.msg.user_cancelled"));
+                        m_progressPanel->SetCancelled(fullyDone > 0 ? fullyDone : (m_pdfCurrentPage + 1), total, TR("ocr.msg.user_cancelled"));
                     }
                 } else {
                     if (m_progressPanel) {
@@ -1859,75 +1810,58 @@ void OcrView::DoExecuteDocumentPipeline(const std::string& docPath) {
             }
         });
 
-        pipeline->StartParseAsync(
-            docPath, outDir, enableTranslate,
-            onProgress,
-            onComplete,
-            m_resumeFromPage,
-            m_resumeInitialMarkdown,
-            m_resumeInitialJson,
-            fastTextMode
-        );
+        pipeline->StartParseAsync(docPath, outDir, enableTranslate, onProgress, onComplete, m_resumeFromPage, m_resumeInitialMarkdown, m_resumeInitialJson, fastTextMode);
     };
 
     // Helper: 按需准备翻译模型并启动流水线
     auto ensureTranslationAndLaunch = [this, totalPages, enableTranslate, launchPipeline]() {
         if (enableTranslate) {
-            m_modelManager->EnsureModelAsync(
-                TargetModelType::Translation,
-                BindUi([this, totalPages](const std::string& statusMsg) {
-                    if (m_progressPanel) {
-                        m_progressPanel->SetProgress(0, totalPages, 12, TR_FMT("ocr.pipeline.prep_trans", statusMsg));
-                    }
-                }),
-                BindUi([this, launchPipeline](bool transOk, const ServerStatusInfo& transInfo) {
-                    launchPipeline();
-                })
-            );
+            m_modelManager->EnsureModelAsync(TargetModelType::Translation, BindUi([this, totalPages](const std::string& statusMsg) {
+                                                 if (m_progressPanel) {
+                                                     m_progressPanel->SetProgress(0, totalPages, 12, TR_FMT("ocr.pipeline.prep_trans", statusMsg));
+                                                 }
+                                             }),
+                                             BindUi([this, launchPipeline](bool transOk, const ServerStatusInfo& transInfo) { launchPipeline(); }));
         } else {
             launchPipeline();
         }
     };
 
     // 1. 先确保版面分析模型装载就绪 (若未配置则优雅降级为单阶段全页识别)
-    m_modelManager->EnsureModelAsync(
-        TargetModelType::DocLayout,
-        BindUi([this, totalPages](const std::string& statusMsg) {
-            if (m_progressPanel) {
-                m_progressPanel->SetProgress(0, totalPages, 3, TR_FMT("ocr.pipeline.prep_layout", statusMsg));
-            }
-        }),
-        BindUi([this, totalPages, fastTextMode, ensureTranslationAndLaunch](bool layoutOk, const ServerStatusInfo& layoutInfo) {
-            // 若开启了 PDF 纯文本极速模式，无需在启动前强制等待装载庞大的 OCR 视觉模型；
-            // 流水线在遇到公式/表格或扫描页时会自动按需唤醒 OCR 服务
-            if (fastTextMode) {
-                ensureTranslationAndLaunch();
-                return;
-            }
+    m_modelManager->EnsureModelAsync(TargetModelType::DocLayout, BindUi([this, totalPages](const std::string& statusMsg) {
+                                         if (m_progressPanel) {
+                                             m_progressPanel->SetProgress(0, totalPages, 3, TR_FMT("ocr.pipeline.prep_layout", statusMsg));
+                                         }
+                                     }),
+                                     BindUi([this, totalPages, fastTextMode, ensureTranslationAndLaunch](bool layoutOk, const ServerStatusInfo& layoutInfo) {
+                                         // 若开启了 PDF 纯文本极速模式，无需在启动前强制等待装载庞大的 OCR 视觉模型；
+                                         // 流水线在遇到公式/表格或扫描页时会自动按需唤醒 OCR 服务
+                                         if (fastTextMode) {
+                                             ensureTranslationAndLaunch();
+                                             return;
+                                         }
 
-            // 2. 标准模式：继续确保 OCR 视觉模型服务就绪 (PaddleOCR-VL via llama.cpp)
-            m_modelManager->EnsureModelAsync(
-                TargetModelType::Ocr,
-                BindUi([this, layoutOk, totalPages](const std::string& statusMsg) {
-                    if (m_progressPanel) {
-                        m_progressPanel->SetProgress(0, totalPages, 8, TR_FMT(layoutOk ? "ocr.pipeline.prep_ocr_two_stage" : "ocr.pipeline.prep_ocr_single_stage", statusMsg));
-                    }
-                    UpdateStatusBadge();
-                }),
-                BindUi([this, ensureTranslationAndLaunch](bool ocrOk, const ServerStatusInfo& ocrInfo) {
-                    if (!ocrOk) {
-                        SetState(OcrTaskState::Idle);
-                        if (m_progressPanel) {
-                            m_progressPanel->SetError(TR_FMT("ocr.err.model_not_ready", ocrInfo.message));
-                        }
-                        UpdateStatusBadge();
-                        return;
-                    }
-                    ensureTranslationAndLaunch();
-                })
-            );
-        })
-    );
+                                         // 2. 标准模式：继续确保 OCR 视觉模型服务就绪 (PaddleOCR-VL via llama.cpp)
+                                         m_modelManager->EnsureModelAsync(TargetModelType::Ocr, BindUi([this, layoutOk, totalPages](const std::string& statusMsg) {
+                                                                              if (m_progressPanel) {
+                                                                                  m_progressPanel->SetProgress(
+                                                                                      0, totalPages, 8,
+                                                                                      TR_FMT(layoutOk ? "ocr.pipeline.prep_ocr_two_stage" : "ocr.pipeline.prep_ocr_single_stage", statusMsg));
+                                                                              }
+                                                                              UpdateStatusBadge();
+                                                                          }),
+                                                                          BindUi([this, ensureTranslationAndLaunch](bool ocrOk, const ServerStatusInfo& ocrInfo) {
+                                                                              if (!ocrOk) {
+                                                                                  SetState(OcrTaskState::Idle);
+                                                                                  if (m_progressPanel) {
+                                                                                      m_progressPanel->SetError(TR_FMT("ocr.err.model_not_ready", ocrInfo.message));
+                                                                                  }
+                                                                                  UpdateStatusBadge();
+                                                                                  return;
+                                                                              }
+                                                                              ensureTranslationAndLaunch();
+                                                                          }));
+                                     }));
 }
 
 void OcrView::OnStopClicked(wxCommandEvent& WXUNUSED(event)) {
@@ -1945,4 +1879,3 @@ void OcrView::OnStopClicked(wxCommandEvent& WXUNUSED(event)) {
     }
 }
 } // namespace LinguaAlpaca::UI
-

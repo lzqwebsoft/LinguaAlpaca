@@ -235,15 +235,23 @@ bool LiveSubtitleService::Start(const SubtitleSessionOptions& options) {
         std::lock_guard<std::mutex> lock(m_draftTransMutex);
         m_lastDraftTransSegId = 0;
         m_lastDraftTransLen = 0;
+        m_prevDraftStableSegId = 0;
+        m_prevDraftStableText.clear();
         m_lastDraftTransTime = {};
+        m_inFlightStartTime = {};
     }
     {
-        std::lock_guard<std::mutex> lock(m_stickyLangMutex);
-        m_stickyCohereLang.clear();
-        m_cohereFinalCountSinceProbe = 0;
+        std::lock_guard<std::mutex> lock(m_transCacheMutex);
+        m_transCache.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_lastFinalTextMutex);
+        m_lastFinalizedTextSegId = 0;
+        m_lastFinalizedText.clear();
     }
     m_latestFinalizedSegId.store(0, std::memory_order_release);
     m_translationInFlight.store(false, std::memory_order_release);
+    m_inFlightIsFinal.store(false, std::memory_order_release);
 
     m_stopRequested.store(false, std::memory_order_release);
     m_running.store(true, std::memory_order_release);
@@ -782,7 +790,23 @@ void LiveSubtitleService::Stop() {
         m_stickyCohereLang.clear();
         m_cohereFinalCountSinceProbe = 0;
     }
+    {
+        std::lock_guard<std::mutex> lock(m_draftTransMutex);
+        m_prevDraftStableSegId = 0;
+        m_prevDraftStableText.clear();
+        m_inFlightStartTime = {};
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_transCacheMutex);
+        m_transCache.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_lastFinalTextMutex);
+        m_lastFinalizedTextSegId = 0;
+        m_lastFinalizedText.clear();
+    }
     m_translationInFlight.store(false, std::memory_order_release);
+    m_inFlightIsFinal.store(false, std::memory_order_release);
 
     NotifyLevel(0.0f);
     if (wasRunning && !wasFileMode) {
@@ -1107,7 +1131,319 @@ void LiveSubtitleService::ProcessVadChunk(const float* chunk512,
     }
 }
 
-size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text, bool allowClauseSplit) {
+bool LiveSubtitleService::EndsWithDanglingWord(const std::string& text) {
+    if (text.empty()) return false;
+
+    size_t end = text.size();
+    while (end > 0) {
+        unsigned char c = static_cast<unsigned char>(text[end - 1]);
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+            c == '"' || c == '\'' || c == ')' || c == ']') {
+            --end;
+        } else {
+            break;
+        }
+    }
+    if (end == 0) return false;
+
+    // 非 ASCII 结尾：检测中文常见悬空功能词/否定词（若以中文全角标点结尾则放行）
+    unsigned char lastByte = static_cast<unsigned char>(text[end - 1]);
+    if (lastByte >= 0x80) {
+        auto endsWithUtf8 = [&](const char* suffix) -> bool {
+            size_t slen = std::strlen(suffix);
+            return end >= slen && std::memcmp(text.data() + end - slen, suffix, slen) == 0;
+        };
+        static const char* kCjkPuncts[] = {
+            "。", "？", "！", "，", "；", "：", "、", "…", "》", "」", "』", "）", "】"
+        };
+        for (const char* p : kCjkPuncts) {
+            if (endsWithUtf8(p)) return false;
+        }
+        static const char* kCjkDanglingWords[] = {
+            // 双字否定词 / 程度词 / 连词 / 介词
+            "没有", "不是", "不能", "不会", "不要", "非常", "十分",
+            "因为", "虽然", "但是", "不过", "如果", "所以", "而且", "并且", "或者",
+            "关于", "对于", "通过",
+            // 单字否定词 / 助词 / 介词 / 程度副词
+            "不", "没", "的", "地", "得", "在", "和", "与", "把", "被",
+            "对", "给", "向", "从", "将", "很", "太", "更", "最"
+        };
+        for (const char* w : kCjkDanglingWords) {
+            if (endsWithUtf8(w)) return true;
+        }
+        return false;
+    }
+
+    if (lastByte == '.' || lastByte == '?' || lastByte == '!' ||
+        lastByte == ',' || lastByte == ';' || lastByte == ':') {
+        return false;
+    }
+
+    size_t start = end;
+    while (start > 0) {
+        unsigned char c = static_cast<unsigned char>(text[start - 1]);
+        if (std::isalpha(c) || c == '\'') {
+            --start;
+        } else {
+            break;
+        }
+    }
+    if (start == end) return false;
+
+    std::string word;
+    word.reserve(end - start);
+    for (size_t i = start; i < end; ++i) {
+        word.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(text[i]))));
+    }
+
+    static const char* kDanglingWords[] = {
+        // 否定词（后方核心动词/宾语未出时禁止切分或盲译）
+        "not", "no", "never", "without", "cannot",
+        "don't", "doesn't", "didn't", "won't", "wouldn't", "can't", "couldn't",
+        "shouldn't", "isn't", "aren't", "wasn't", "weren't", "haven't", "hasn't", "hadn't", "mustn't",
+        // 冠词 / 介词 / 助动词 / 从句引导词 / 连词
+        "a", "an", "the", "to", "of", "in", "on", "at", "for", "with", "from", "by", "about", "into", "through",
+        "is", "are", "was", "were", "be", "am", "will", "would", "shall", "should", "can", "could", "may", "might", "must",
+        "have", "has", "had", "do", "does", "did",
+        "that", "which", "who", "whom", "whose", "where", "when", "while", "if", "because", "although", "though",
+        "unless", "until", "since", "and", "but", "or", "nor", "so", "yet", "than", "as",
+        "very", "really", "quite", "just", "also", "only"
+    };
+    for (const char* w : kDanglingWords) {
+        if (word == w) return true;
+    }
+    return false;
+}
+
+std::string LiveSubtitleService::StripBoundaryOverlap(const std::string& prevFinalText, const std::string& curText) {
+    if (prevFinalText.empty() || curText.empty()) {
+        return curText;
+    }
+
+    // 1. 英文/ASCII 边界词去重（支持 2 词重叠或 >=3 字母的单实词重叠）
+    auto isAsciiWordChar = [](unsigned char c) {
+        return std::isalnum(c) || c == '\'';
+    };
+    auto trimLeadingJunk = [](const std::string& s, size_t pos) -> size_t {
+        while (pos < s.size()) {
+            unsigned char c = static_cast<unsigned char>(s[pos]);
+            if (c == ' ' || c == '\t' || c == ',' || c == '.' || c == ';' || c == ':' || c == '-') {
+                ++pos;
+            } else if (pos + 2 < s.size() &&
+                       static_cast<unsigned char>(s[pos]) == 0xEF &&
+                       static_cast<unsigned char>(s[pos + 1]) == 0xBC &&
+                       (static_cast<unsigned char>(s[pos + 2]) == 0x8C ||
+                        static_cast<unsigned char>(s[pos + 2]) == 0x9B ||
+                        static_cast<unsigned char>(s[pos + 2]) == 0x9A)) {
+                pos += 3;
+            } else {
+                break;
+            }
+        }
+        return pos;
+    };
+
+    // 提取 prev 末尾最多 2 个英文词
+    struct WordToken {
+        std::string lower;
+        size_t endPos{0};
+    };
+    std::vector<WordToken> prevTail;
+    {
+        size_t p = prevFinalText.size();
+        while (p > 0 && prevTail.size() < 2) {
+            while (p > 0 && !isAsciiWordChar(static_cast<unsigned char>(prevFinalText[p - 1]))) {
+                // 若遇到中文字符则停止英文词提取
+                if (static_cast<unsigned char>(prevFinalText[p - 1]) >= 0x80) {
+                    p = 0;
+                    break;
+                }
+                --p;
+            }
+            if (p == 0) break;
+            size_t wEnd = p;
+            while (p > 0 && isAsciiWordChar(static_cast<unsigned char>(prevFinalText[p - 1]))) {
+                --p;
+            }
+            std::string w;
+            w.reserve(wEnd - p);
+            for (size_t k = p; k < wEnd; ++k) {
+                w.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(prevFinalText[k]))));
+            }
+            prevTail.push_back({std::move(w), wEnd});
+        }
+        std::reverse(prevTail.begin(), prevTail.end());
+    }
+
+    // 提取 cur 开头最多 2 个英文词
+    std::vector<WordToken> curHead;
+    {
+        size_t p = trimLeadingJunk(curText, 0);
+        while (p < curText.size() && curHead.size() < 2) {
+            if (!isAsciiWordChar(static_cast<unsigned char>(curText[p]))) {
+                break;
+            }
+            size_t wStart = p;
+            while (p < curText.size() && isAsciiWordChar(static_cast<unsigned char>(curText[p]))) {
+                ++p;
+            }
+            std::string w;
+            w.reserve(p - wStart);
+            for (size_t k = wStart; k < p; ++k) {
+                w.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(curText[k]))));
+            }
+            curHead.push_back({std::move(w), p});
+            p = trimLeadingJunk(curText, p);
+        }
+    }
+
+    if (!prevTail.empty() && !curHead.empty()) {
+        // 优先匹配 2 词重叠
+        if (prevTail.size() == 2 && curHead.size() == 2 &&
+            prevTail[0].lower == curHead[0].lower && prevTail[1].lower == curHead[1].lower) {
+            size_t nextPos = trimLeadingJunk(curText, curHead[1].endPos);
+            if (nextPos < curText.size() && curText.size() - nextPos >= 3) {
+                return curText.substr(nextPos);
+            }
+        }
+        // 单实词重叠（长度 >= 3 避免误删 a/I/in/to 等短功能词）
+        if (prevTail.back().lower.size() >= 3 && prevTail.back().lower == curHead[0].lower) {
+            size_t nextPos = trimLeadingJunk(curText, curHead[0].endPos);
+            if (nextPos < curText.size() && curText.size() - nextPos >= 3) {
+                return curText.substr(nextPos);
+            }
+        }
+    }
+
+    // 2. 中文/CJK 2~3 字精确边界重叠去重（如上句末尾 "在这种情况下，"，下句开头 "情况下我们..." 或 "情况我们..."）
+    size_t prevEnd = prevFinalText.size();
+    while (prevEnd >= 3) {
+        unsigned char b0 = static_cast<unsigned char>(prevFinalText[prevEnd - 3]);
+        unsigned char b1 = static_cast<unsigned char>(prevFinalText[prevEnd - 2]);
+        unsigned char b2 = static_cast<unsigned char>(prevFinalText[prevEnd - 1]);
+        bool isCjkPunct = (b0 == 0xE3 && b1 == 0x80 && (b2 == 0x82 || b2 == 0x81)) ||
+                          (b0 == 0xEF && b1 == 0xBC && (b2 == 0x8C || b2 == 0x9F || b2 == 0x81 || b2 == 0x9B || b2 == 0x9A));
+        if (isCjkPunct) {
+            prevEnd -= 3;
+        } else {
+            break;
+        }
+    }
+    size_t curStart = trimLeadingJunk(curText, 0);
+    for (size_t overlapBytes : {size_t{9}, size_t{6}}) {
+        if (prevEnd >= overlapBytes && curText.size() - curStart >= overlapBytes + 6) {
+            bool all3ByteUtf8 = true;
+            for (size_t off = 0; off < overlapBytes; off += 3) {
+                if ((static_cast<unsigned char>(prevFinalText[prevEnd - overlapBytes + off]) & 0xF0) != 0xE0) {
+                    all3ByteUtf8 = false;
+                    break;
+                }
+            }
+            if (all3ByteUtf8 &&
+                std::memcmp(prevFinalText.data() + prevEnd - overlapBytes, curText.data() + curStart, overlapBytes) == 0) {
+                size_t nextPos = trimLeadingJunk(curText, curStart + overlapBytes);
+                if (nextPos < curText.size() && curText.size() - nextPos >= 6) {
+                    return curText.substr(nextPos);
+                }
+            }
+        }
+    }
+
+    return curText;
+}
+
+size_t LiveSubtitleService::ComputeCommonPrefixLen(const std::string& a, const std::string& b) {
+    const size_t minLen = std::min(a.size(), b.size());
+    size_t i = 0;
+    while (i < minLen && a[i] == b[i]) {
+        ++i;
+    }
+    // 回退到完整的 UTF-8 字符边界，避免截断多字节中文字符
+    while (i > 0 && i < minLen && (static_cast<unsigned char>(a[i]) & 0xC0) == 0x80) {
+        --i;
+    }
+    return i;
+}
+
+std::string LiveSubtitleService::NormalizeTranslationCacheKey(const std::string& text, LanguageCode targetLang) {
+    std::string norm;
+    norm.reserve(text.size() + 12);
+    norm += std::to_string(static_cast<int>(targetLang));
+    norm.push_back('|');
+
+    bool prevSpace = true;
+    for (size_t i = 0; i < text.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (!prevSpace) {
+                norm.push_back(' ');
+                prevSpace = true;
+            }
+        } else {
+            if (c < 0x80) {
+                norm.push_back(static_cast<char>(std::tolower(c)));
+            } else {
+                norm.push_back(static_cast<char>(c));
+            }
+            prevSpace = false;
+        }
+    }
+
+    // 去除末尾空白及孤立句末/从句标点，使 "Hello world" 与 "Hello world." 命中同一缓存
+    while (!norm.empty()) {
+        unsigned char last = static_cast<unsigned char>(norm.back());
+        if (last == ' ' || last == '.' || last == ',' || last == '?' || last == '!' || last == ';' || last == ':') {
+            norm.pop_back();
+        } else if (norm.size() >= 3) {
+            unsigned char b0 = static_cast<unsigned char>(norm[norm.size() - 3]);
+            unsigned char b1 = static_cast<unsigned char>(norm[norm.size() - 2]);
+            unsigned char b2 = static_cast<unsigned char>(norm[norm.size() - 1]);
+            bool isCjkPunct = (b0 == 0xE3 && b1 == 0x80 && b2 == 0x82) || // 。
+                              (b0 == 0xEF && b1 == 0xBC &&
+                               (b2 == 0x8C || b2 == 0x9F || b2 == 0x81 || b2 == 0x9B || b2 == 0x9A)); // ，？！；：
+            if (isCjkPunct) {
+                norm.resize(norm.size() - 3);
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    return norm;
+}
+
+bool LiveSubtitleService::LookupTranslationCache(const std::string& key, std::string& outTranslated) const {
+    if (key.empty()) return false;
+    std::lock_guard<std::mutex> lock(m_transCacheMutex);
+    for (auto it = m_transCache.rbegin(); it != m_transCache.rend(); ++it) {
+        if (it->first == key) {
+            outTranslated = it->second;
+            return true;
+        }
+    }
+    return false;
+}
+
+void LiveSubtitleService::StoreTranslationCache(const std::string& key, const std::string& translated) {
+    if (key.empty() || translated.empty()) return;
+    constexpr size_t kMaxCacheEntries = 32;
+    std::lock_guard<std::mutex> lock(m_transCacheMutex);
+    for (auto it = m_transCache.begin(); it != m_transCache.end(); ++it) {
+        if (it->first == key) {
+            m_transCache.erase(it);
+            break;
+        }
+    }
+    m_transCache.emplace_back(key, translated);
+    while (m_transCache.size() > kMaxCacheEntries) {
+        m_transCache.pop_front();
+    }
+}
+
+size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text,
+                                                   bool allowClauseSplit,
+                                                   bool allowConjunctionSplit) {
     if (text.size() < 12) return std::string::npos;
 
     auto isCommonAbbrev = [&](size_t dotPos) -> bool {
@@ -1199,8 +1535,9 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text, bool
                     bestTerminalSplit = punctEnd;
                 }
             } else {
-                // 长句从句软切分要求前缀与后文均具备明确语义长度，避免切出过碎短语
-                if (punctEnd >= 16 && countTrailingNonSpace(punctEnd) >= 6) {
+                // 从句软切分：放宽至前缀 >= 12B 且后文 >= 4 非空字符，同时避开悬空功能词/否定词结尾
+                if (punctEnd >= 12 && countTrailingNonSpace(punctEnd) >= 4 &&
+                    !EndsWithDanglingWord(text.substr(0, i))) {
                     bestClauseSplit = punctEnd;
                 }
             }
@@ -1210,7 +1547,75 @@ size_t LiveSubtitleService::FindSentenceSplitIndex(const std::string& text, bool
         }
     }
 
-    return (bestTerminalSplit != std::string::npos) ? bestTerminalSplit : bestClauseSplit;
+    if (bestTerminalSplit != std::string::npos) {
+        return bestTerminalSplit;
+    }
+    if (bestClauseSplit != std::string::npos) {
+        return bestClauseSplit;
+    }
+
+    // 超长无标点英语句兜底：在从属/并列连词前按自然意群软切（顺句驱动），连词归属后半句
+    if (allowConjunctionSplit && n >= 30) {
+        static const char* kSplitConjunctions[] = {
+            "because", "although", "though", "while", "when", "where", "which",
+            "unless", "however", "whereas", "but", "so"
+        };
+        size_t bestConjSplit = std::string::npos;
+        for (size_t i = 20; i < n; ++i) {
+            if (text[i - 1] != ' ' || !std::isalpha(static_cast<unsigned char>(text[i]))) {
+                continue;
+            }
+            size_t wordEnd = i;
+            while (wordEnd < n && std::isalpha(static_cast<unsigned char>(text[wordEnd]))) {
+                ++wordEnd;
+            }
+            if (wordEnd >= n || text[wordEnd] != ' ') {
+                continue;
+            }
+            std::string w;
+            w.reserve(wordEnd - i);
+            for (size_t k = i; k < wordEnd; ++k) {
+                w.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(text[k]))));
+            }
+            bool matched = false;
+            for (const char* conj : kSplitConjunctions) {
+                if (w == conj) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) continue;
+
+            size_t splitAt = i;
+            if (countTrailingNonSpace(splitAt) >= 8 && !EndsWithDanglingWord(text.substr(0, splitAt))) {
+                bestConjSplit = splitAt;
+            }
+        }
+        if (bestConjSplit != std::string::npos) {
+            return bestConjSplit;
+        }
+
+        // 中文无标点长句兜底：在常见中文连词前软切（前缀 >= 18B 即 6 汉字，后文 >= 12B 即 4 汉字）
+        static const char* kCjkConjunctions[] = {
+            "但是", "不过", "因为", "所以", "然后", "而且", "如果", "虽然", "可是", "并且"
+        };
+        size_t bestCjkConjSplit = std::string::npos;
+        for (const char* conj : kCjkConjunctions) {
+            size_t clen = std::strlen(conj);
+            size_t pos = text.find(conj, 18);
+            while (pos != std::string::npos) {
+                if (pos >= 18 && n - pos >= 12 && !EndsWithDanglingWord(text.substr(0, pos))) {
+                    if (bestCjkConjSplit == std::string::npos || pos > bestCjkConjSplit) {
+                        bestCjkConjSplit = pos;
+                    }
+                }
+                pos = text.find(conj, pos + clen);
+            }
+        }
+        return bestCjkConjSplit;
+    }
+
+    return std::string::npos;
 }
 
 size_t LiveSubtitleService::FindBestAudioCutPoint(const std::vector<float>& pcm16k, double targetRatio) {
@@ -1379,11 +1784,25 @@ void LiveSubtitleService::EmitRecognizedSegment(uint64_t segId,
                                                 const SubtitleSessionOptions& opts) {
     if (text.empty()) return;
 
+    // 跨句边界重复词自动去重（仅对新句 segId > 上一条定稿 segId 生效）
+    std::string cleanedText = text;
+    {
+        std::lock_guard<std::mutex> lock(m_lastFinalTextMutex);
+        if (!m_lastFinalizedText.empty() && segId > m_lastFinalizedTextSegId) {
+            cleanedText = StripBoundaryOverlap(m_lastFinalizedText, text);
+        }
+        if (isFinal) {
+            m_lastFinalizedTextSegId = segId;
+            m_lastFinalizedText = cleanedText;
+        }
+    }
+    if (cleanedText.empty()) return;
+
     SubtitleSegment seg;
     seg.id = segId;
     seg.isFinal = isFinal;
     seg.timestamp = CurrentTimeString();
-    seg.sourceText = text;
+    seg.sourceText = cleanedText;
     seg.detectedLang = detectedLang;
     seg.asrElapsedMs = elapsedMs;
 
@@ -1408,26 +1827,44 @@ void LiveSubtitleService::EmitRecognizedSegment(uint64_t segId,
 
     if (isFinal) {
         DispatchTranslation(seg, false);
-    } else if (!m_translationInFlight.load(std::memory_order_acquire)) {
-        // 草稿态提前节流翻译：说话过程中即开始流式出译文，消除“等说完才翻译”的滞后感
+    } else {
+        // LocalAgreement-2：更新同句稳定前缀并计算本次与上次预览的公共前缀长度
+        size_t stablePrefixLen = 0;
         bool shouldDraftTranslate = false;
         auto now = std::chrono::steady_clock::now();
         {
             std::lock_guard<std::mutex> lock(m_draftTransMutex);
-            bool newSeg = (segId != m_lastDraftTransSegId);
-            int64_t elapsedSinceLast = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           now - m_lastDraftTransTime)
-                                           .count();
-            if (newSeg) {
-                shouldDraftTranslate = (text.size() >= 10);
-            } else if (text.size() >= m_lastDraftTransLen + 14 ||
-                       (text.size() != m_lastDraftTransLen && elapsedSinceLast >= 700)) {
-                shouldDraftTranslate = true;
+            if (segId == m_prevDraftStableSegId) {
+                stablePrefixLen = ComputeCommonPrefixLen(m_prevDraftStableText, cleanedText);
             }
-            if (shouldDraftTranslate) {
-                m_lastDraftTransSegId = segId;
-                m_lastDraftTransLen = text.size();
-                m_lastDraftTransTime = now;
+            m_prevDraftStableSegId = segId;
+            m_prevDraftStableText = cleanedText;
+
+            // 若上一句的定稿翻译正在收尾（< 1500ms），草稿不抢占取消它，避免上句译文腰斩
+            bool finalProtected = m_translationInFlight.load(std::memory_order_acquire) &&
+                                  m_inFlightIsFinal.load(std::memory_order_acquire) &&
+                                  std::chrono::duration_cast<std::chrono::milliseconds>(now - m_inFlightStartTime).count() < 1500;
+
+            // 若英文/中文末尾停在悬空功能词/否定词，延迟一拍等实词出现再译
+            if (!finalProtected && !m_translationInFlight.load(std::memory_order_acquire) &&
+                !EndsWithDanglingWord(cleanedText)) {
+                bool newSeg = (segId != m_lastDraftTransSegId);
+                int64_t elapsedSinceLast = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               now - m_lastDraftTransTime)
+                                               .count();
+                if (newSeg) {
+                    shouldDraftTranslate = (cleanedText.size() >= 12 && (stablePrefixLen >= 8 || cleanedText.size() >= 20));
+                } else if (cleanedText.size() >= m_lastDraftTransLen + 22 &&
+                           (stablePrefixLen >= m_lastDraftTransLen + 8 || elapsedSinceLast >= 900)) {
+                    shouldDraftTranslate = true;
+                } else if (cleanedText.size() != m_lastDraftTransLen && elapsedSinceLast >= 1000) {
+                    shouldDraftTranslate = true;
+                }
+                if (shouldDraftTranslate) {
+                    m_lastDraftTransSegId = segId;
+                    m_lastDraftTransLen = cleanedText.size();
+                    m_lastDraftTransTime = now;
+                }
             }
         }
         if (shouldDraftTranslate) {
@@ -1511,8 +1948,9 @@ void LiveSubtitleService::ProcessPreviewJobAsync(PreviewJob job) {
         return;
     }
 
-    bool allowClauseSplit = (job.audio.size() >= 16000 * 28 / 10); // >= 2.8s 启用从句逗号/分号软切分
-    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit);
+    bool allowClauseSplit = (job.audio.size() >= 16000 * 18 / 10); // >= 1.8s 启用从句逗号/分号早切
+    bool allowConjSplit = (job.audio.size() >= 16000 * 32 / 10);   // >= 3.2s 无标点时启用连词前意群软切
+    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit, allowConjSplit);
     if (splitPos != std::string::npos && job.audio.size() >= 16000) {
         std::string completedText = asr.text.substr(0, splitPos);
         while (!completedText.empty() && completedText.back() == ' ') {
@@ -1564,9 +2002,10 @@ bool LiveSubtitleService::TryPreviewOrPunctuationSplit(uint64_t& currentSegId, s
         return false;
     }
 
-    // 标点引导提前切句：若已出现完整句末标点（长句放宽至从句标点）且说话人已进入下一句，立即定稿前句并精准裁剪音频
-    bool allowClauseSplit = (speechBuf.size() >= 16000 * 28 / 10);
-    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit);
+    // 标点引导提前切句：若已出现完整句末标点（>=1.8s 放宽至逗号，>=3.2s 放宽至连词前）立即定稿前句并精准裁剪音频
+    bool allowClauseSplit = (speechBuf.size() >= 16000 * 18 / 10);
+    bool allowConjSplit = (speechBuf.size() >= 16000 * 32 / 10);
+    size_t splitPos = FindSentenceSplitIndex(asr.text, allowClauseSplit, allowConjSplit);
     if (splitPos != std::string::npos && speechBuf.size() >= 16000) {
         std::string completedText = asr.text.substr(0, splitPos);
         while (!completedText.empty() && completedText.back() == ' ') {
@@ -1624,10 +2063,32 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg, bool isDraft)
         opts = m_options;
     }
 
+    // 1. 优先查归一化翻译 LRU 缓存（如定稿文本与刚译完的最后一次草稿一致，0 耗时直接复用，避免重复 LLM 推理）
+    const std::string cacheKey = NormalizeTranslationCacheKey(seg.sourceText, opts.targetLang);
+    std::string cachedTranslation;
+    if (LookupTranslationCache(cacheKey, cachedTranslation)) {
+        if (!isDraft) {
+            m_latestTransSegId.store(seg.id, std::memory_order_release);
+        }
+        seg.translatedText = std::move(cachedTranslation);
+        NotifySubtitle(seg);
+        return;
+    }
+
     // 确认翻译服务已就绪才执行翻译，避免在未配置翻译模型时刷报错
     auto health = m_modelManager->GetHealthStatus(TargetModelType::Translation);
     if (health.state != ServerHealthState::Ready) {
         return;
+    }
+
+    // 2. 若正在收尾的是定稿翻译且未超时 (<1500ms)，拒绝草稿抢占取消
+    if (isDraft && m_translationInFlight.load(std::memory_order_acquire) &&
+        m_inFlightIsFinal.load(std::memory_order_acquire)) {
+        auto now = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> lock(m_draftTransMutex);
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - m_inFlightStartTime).count() < 1500) {
+            return;
+        }
     }
 
     LanguageCode srcCode = opts.sourceLang;
@@ -1652,6 +2113,11 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg, bool isDraft)
         }
         m_activeTransCancel = cancelToken;
     }
+    {
+        std::lock_guard<std::mutex> lock(m_draftTransMutex);
+        m_inFlightStartTime = std::chrono::steady_clock::now();
+    }
+    m_inFlightIsFinal.store(!isDraft, std::memory_order_release);
     m_translationInFlight.store(true, std::memory_order_release);
 
     auto streamedText = std::make_shared<std::string>();
@@ -1675,17 +2141,19 @@ void LiveSubtitleService::DispatchTranslation(SubtitleSegment seg, bool isDraft)
                 NotifySubtitle(partial);
             }
         },
-        [this, seg, cancelToken](bool success, const std::string& fullText, const std::string&) mutable {
+        [this, seg, cancelToken, cacheKey](bool success, const std::string& fullText, const std::string&) mutable {
             {
                 std::lock_guard<std::mutex> lock(m_transCancelMutex);
                 if (m_activeTransCancel == cancelToken) {
                     m_translationInFlight.store(false, std::memory_order_release);
+                    m_inFlightIsFinal.store(false, std::memory_order_release);
                 }
             }
             if (cancelToken->load(std::memory_order_acquire)) {
                 return;
             }
             if (success && !fullText.empty()) {
+                StoreTranslationCache(cacheKey, fullText);
                 seg.translatedText = fullText;
                 NotifySubtitle(seg);
             }

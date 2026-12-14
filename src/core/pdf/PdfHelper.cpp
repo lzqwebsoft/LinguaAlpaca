@@ -276,6 +276,29 @@ struct ScopedPdfPageText {
     }
 };
 
+// 将单个 Unicode 码点追加为 UTF-8 字节（自动将软连字符 U+00AD 规范化为 '-'）
+void AppendCodepointUtf8(uint32_t cp, std::string& out) {
+    if (cp == 0) return;
+    if (cp == 0x00AD) {
+        cp = '-';
+    }
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
 // 将 UTF-16LE 缓冲区安全转换为 UTF-8 字符串
 std::string Utf16BufferToUtf8(const unsigned short* buf, int len) {
     if (!buf || len <= 0) return "";
@@ -299,26 +322,7 @@ std::string Utf16BufferToUtf8(const unsigned short* buf, int len) {
             cp = 0xFFFD;
         }
 
-        // 过滤软连字符 (U+00AD Soft Hyphen)，统一转化为标准连字符或忽略以供后续断词拼接
-        if (cp == 0x00AD) {
-            cp = '-';
-        }
-
-        if (cp < 0x80) {
-            out.push_back(static_cast<char>(cp));
-        } else if (cp < 0x800) {
-            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else if (cp < 0x10000) {
-            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else {
-            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
+        AppendCodepointUtf8(cp, out);
     }
     return out;
 }
@@ -526,8 +530,13 @@ bool PdfHelper::ExtractPageBoxesText(
 
         // 预扫描单页全部可见字符的坐标中心、编码有效性及字体属性（单页仅遍历一次）
         struct CharAttr {
+            int charIndex{0};
+            uint32_t unicode{0};
             double cx{0.0};
             double cy{0.0};
+            double left{0.0};
+            double right{0.0};
+            double height{0.0};
             bool validBox{false};
             bool isGarbled{false};
             bool isFormula{false};
@@ -549,16 +558,24 @@ bool PdfHelper::ExtractPageBoxesText(
             }
 
             CharAttr attr;
+            attr.charIndex = idx;
+            attr.unicode = unicode;
             FS_RECTF rect{};
             if (FPDFText_GetLooseCharBox(guard.textPage, idx, &rect)) {
-                attr.cx = 0.5 * (static_cast<double>(rect.left) + static_cast<double>(rect.right));
+                attr.left = static_cast<double>(rect.left);
+                attr.right = static_cast<double>(rect.right);
+                attr.cx = 0.5 * (attr.left + attr.right);
                 attr.cy = 0.5 * (static_cast<double>(rect.bottom) + static_cast<double>(rect.top));
+                attr.height = (std::max)(1.0, static_cast<double>(rect.top) - static_cast<double>(rect.bottom));
                 attr.validBox = true;
             } else {
                 double l = 0, r = 0, b = 0, t = 0;
                 if (FPDFText_GetCharBox(guard.textPage, idx, &l, &r, &b, &t)) {
+                    attr.left = l;
+                    attr.right = r;
                     attr.cx = 0.5 * (l + r);
                     attr.cy = 0.5 * (b + t);
+                    attr.height = (std::max)(1.0, t - b);
                     attr.validBox = true;
                 }
             }
@@ -593,7 +610,8 @@ bool PdfHelper::ExtractPageBoxesText(
 
         const double scaleX = static_cast<double>(renderedWidth) / origW;
         const double scaleY = static_cast<double>(renderedHeight) / origH;
-        const double kTolerancePt = 1.5;
+        const double kHorizTolPt = 1.5;
+        const double kVertTolPt = 0.25; // 严格垂直边界，杜绝上行下伸字母 (p/y/f/g/q) 尾巴擦边越界
 
         bool anyBoxExtracted = false;
 
@@ -605,24 +623,25 @@ bool PdfHelper::ExtractPageBoxesText(
             }
 
             // 像素坐标系 (左上原点, Y 向下) -> PDF User Space (左下原点, Y 向上)
-            double pdfLeft   = (std::max)(0.0, static_cast<double>(box.x1) / scaleX - kTolerancePt);
-            double pdfRight  = (std::min)(origW, static_cast<double>(box.x2) / scaleX + kTolerancePt);
-            double pdfTop    = (std::min)(origH, origH - static_cast<double>(box.y1) / scaleY + kTolerancePt);
-            double pdfBottom = (std::max)(0.0, origH - static_cast<double>(box.y2) / scaleY - kTolerancePt);
+            double pdfLeft   = (std::max)(0.0, static_cast<double>(box.x1) / scaleX - kHorizTolPt);
+            double pdfRight  = (std::min)(origW, static_cast<double>(box.x2) / scaleX + kHorizTolPt);
+            double pdfTop    = (std::min)(origH, origH - static_cast<double>(box.y1) / scaleY + kVertTolPt);
+            double pdfBottom = (std::max)(0.0, origH - static_cast<double>(box.y2) / scaleY - kVertTolPt);
 
-            int charsInBox = 0;
+            std::vector<const CharAttr*> selectedChars;
             int garbledCount = 0;
             int formulaCount = 0;
 
+            // 严格按字符几何中心点 (cx, cy) 落入框内筛选，彻底替代易擦边误捕的 FPDFText_GetBoundedText
             for (const auto& ch : pageChars) {
                 if (ch.cx >= pdfLeft && ch.cx <= pdfRight && ch.cy >= pdfBottom && ch.cy <= pdfTop) {
-                    charsInBox++;
+                    selectedChars.push_back(&ch);
                     if (ch.isGarbled) garbledCount++;
                     if (ch.isFormula) formulaCount++;
                 }
             }
 
-            if (charsInBox == 0) {
+            if (selectedChars.empty()) {
                 continue;
             }
             if (garbledCount > 0) {
@@ -634,21 +653,55 @@ bool PdfHelper::ExtractPageBoxesText(
                 continue;
             }
 
-            int u16Count = FPDFText_GetBoundedText(guard.textPage, pdfLeft, pdfTop, pdfRight, pdfBottom, nullptr, 0);
-            if (u16Count <= 0) {
-                continue;
+            // 按筛选出的字符流重组原文，保留原始空格与换行
+            std::string rawUtf8;
+            rawUtf8.reserve(selectedChars.size() * 2);
+
+            for (size_t k = 0; k < selectedChars.size(); ++k) {
+                const CharAttr* cur = selectedChars[k];
+                if (k > 0) {
+                    const CharAttr* prev = selectedChars[k - 1];
+                    bool sawNewline = false;
+                    bool sawSpace = false;
+                    bool sawOtherVisible = false;
+
+                    int gapCount = cur->charIndex - prev->charIndex - 1;
+                    if (gapCount > 0 && gapCount <= 64) {
+                        for (int gi = prev->charIndex + 1; gi < cur->charIndex; ++gi) {
+                            uint32_t gcp = FPDFText_GetUnicode(guard.textPage, gi);
+                            if (gcp == '\r' || gcp == '\n') {
+                                sawNewline = true;
+                            } else if (gcp == ' ' || gcp == '\t') {
+                                sawSpace = true;
+                            } else if (gcp != 0) {
+                                sawOtherVisible = true;
+                            }
+                        }
+                    } else if (gapCount > 64) {
+                        sawOtherVisible = true;
+                    }
+
+                    double lineH = (std::max)(prev->height, cur->height);
+                    bool verticalJump = (std::abs(cur->cy - prev->cy) > lineH * 0.55);
+
+                    if (sawNewline || verticalJump) {
+                        rawUtf8.push_back('\n');
+                    } else if (sawSpace || sawOtherVisible || (cur->left - prev->right) > lineH * 0.22) {
+                        rawUtf8.push_back(' ');
+                    }
+                }
+
+                uint32_t cp = cur->unicode;
+                if (cp >= 0xD800 && cp <= 0xDBFF && k + 1 < selectedChars.size()) {
+                    uint32_t low = selectedChars[k + 1]->unicode;
+                    if (low >= 0xDC00 && low <= 0xDFFF) {
+                        cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
+                        ++k;
+                    }
+                }
+                AppendCodepointUtf8(cp, rawUtf8);
             }
 
-            std::vector<unsigned short> u16Buf(static_cast<size_t>(u16Count) + 1, 0);
-            int extracted = FPDFText_GetBoundedText(
-                guard.textPage, pdfLeft, pdfTop, pdfRight, pdfBottom,
-                u16Buf.data(), u16Count + 1
-            );
-            if (extracted <= 0) {
-                continue;
-            }
-
-            std::string rawUtf8 = Utf16BufferToUtf8(u16Buf.data(), extracted);
             std::string unwrapped = UnwrapPdfParagraphLines(rawUtf8);
             if (!unwrapped.empty()) {
                 res.text = std::move(unwrapped);

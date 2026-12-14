@@ -1390,6 +1390,47 @@ TEST_CASE("PdfHelper & DocumentPipeline - Native BBox Text Extraction and FastTe
         PdfHelper::ClearCache();
     }
 
+    // 2.5 回归测试：紧凑行距下上一段末尾 p/y/g/f 下伸部 (descender) 擦入当前框顶边时，绝不被误捕为 "pypy" 头部残片
+    {
+        wxString descenderPdfPath = tempDir + "/descender_bleed.pdf";
+        const std::string streamBody =
+            "BT\n"
+            "/F1 12 Tf\n"
+            "72 564 Td\n"
+            "(apply happy typography) Tj\n"
+            "0 -14 Td\n"
+            "(Second paragraph starts cleanly.) Tj\n"
+            "ET\n";
+        const std::string descPdf =
+            "%PDF-1.4\n"
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] "
+            "/Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n"
+            "4 0 obj\n<< /Length " + std::to_string(streamBody.size()) + " >>\nstream\n" +
+            streamBody +
+            "endstream\nendobj\n"
+            "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+            "trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
+
+        {
+            std::ofstream f(descenderPdfPath.ToStdString(), std::ios::binary);
+            f.write(descPdf.data(), static_cast<std::streamsize>(descPdf.size()));
+        }
+
+        // y1=237 -> pdfTop=563.0pt，刻意切过第一行 (baseline=564pt) p/y/g 的下伸尾巴，但不触及第一行中心 (cy~567pt)
+        std::vector<PdfBoxRegion> tightBoxes = { PdfBoxRegion{65, 237, 450, 256} };
+        std::vector<PdfBoxTextResult> tightResults;
+        bool okTight = PdfHelper::ExtractPageBoxesText(descenderPdfPath.ToUTF8().data(), 0, 600, 800, tightBoxes, tightResults);
+        REQUIRE(okTight == true);
+        REQUIRE(tightResults.size() == 1);
+        REQUIRE(tightResults[0].success == true);
+        CHECK(tightResults[0].text == "Second paragraph starts cleanly.");
+
+        PdfHelper::ClearCache();
+        wxRemoveFile(descenderPdfPath);
+    }
+
     // 3. 验证 CheckResumeInfo 对 fast_text_mode 的读取
     wxString outDir = tempDir + "/" + baseName;
     wxFileName::Mkdir(outDir, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);

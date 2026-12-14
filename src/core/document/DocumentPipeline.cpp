@@ -1,5 +1,6 @@
 #pragma execution_character_set("utf-8")
 #include "DocumentPipeline.hpp"
+#include "core/I18n.hpp"
 #include "core/pdf/PdfHelper.hpp"
 #include "core/Logger.hpp"
 
@@ -952,7 +953,7 @@ std::shared_ptr<DocumentPipeline::PreprocessedPage> PreprocessStageOne(
     pageData->pageIndex = p;
 
     if (onProgress && aliveToken->load() && !shouldStop.load()) {
-        std::string status = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) + " 页: 正在光栅化...";
+        std::string status = TR_FMT_STD("pipeline.stage_rasterizing", p + 1, totalPages);
         onProgress(p, totalPages, status, currentMarkdown);
     }
 
@@ -960,7 +961,7 @@ std::shared_ptr<DocumentPipeline::PreprocessedPage> PreprocessStageOne(
     if (!PdfHelper::RenderPage(inputFilePath, p, pageImg, kPageRenderWidth) || !pageImg.IsOk()) {
         LOG_ERROR("DocumentPipeline", "Failed to rasterize page: " + std::to_string(p + 1));
         pageData->success = false;
-        pageData->error = "光栅化失败";
+        pageData->error = TR_STD("pipeline.err_rasterize_failed");
         return pageData;
     }
 
@@ -984,7 +985,7 @@ std::shared_ptr<DocumentPipeline::PreprocessedPage> PreprocessStageOne(
     }
 
     if (onProgress && aliveToken->load() && !shouldStop.load()) {
-        std::string status = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) + " 页: 版面分析中 (检测标题/表格/公式/分栏)...";
+        std::string status = TR_FMT_STD("pipeline.stage_layout", p + 1, totalPages);
         onProgress(p, totalPages, status, currentMarkdown);
     }
 
@@ -2032,7 +2033,7 @@ bool DocumentPipeline::InitParseSession(
     std::string& errorMsg
 ) {
     if (!wxFileExists(wxString::FromUTF8(inputFilePath))) {
-        errorMsg = "输入文件不存在: " + inputFilePath;
+        errorMsg = TR_FMT_STD("pipeline.err_file_not_found", inputFilePath);
         return false;
     }
 
@@ -2051,7 +2052,7 @@ bool DocumentPipeline::InitParseSession(
 
     session.totalPages = PdfHelper::GetPageCount(inputFilePath);
     if (session.totalPages <= 0) {
-        errorMsg = "无法解析文档格式或 PDF 页数为空";
+        errorMsg = TR_STD("pipeline.err_invalid_doc");
         return false;
     }
 
@@ -2154,7 +2155,7 @@ bool DocumentPipeline::EnsureOcrModelReadyForPage(
     std::string& outError
 ) {
     if (!m_modelManager) {
-        outError = "模型管理服务未初始化";
+        outError = TR_STD("pipeline.err_manager_uninit");
         return false;
     }
 
@@ -2171,8 +2172,7 @@ bool DocumentPipeline::EnsureOcrModelReadyForPage(
         TargetModelType::Ocr,
         [this, p, totalPages, onProgress, &currentMarkdown](const std::string& statusMsg) {
             if (m_aliveToken && m_aliveToken->load() && !m_shouldStop.load() && onProgress) {
-                std::string msg = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) +
-                                  " 页: 检测到公式/图表，正在按需启动视觉 OCR (" + statusMsg + ")...";
+                std::string msg = TR_FMT_STD("pipeline.stage_ocr_starting_model", p + 1, totalPages, statusMsg);
                 onProgress(p, totalPages, msg, currentMarkdown);
             }
         },
@@ -2187,14 +2187,14 @@ bool DocumentPipeline::EnsureOcrModelReadyForPage(
 
     while (readyFuture.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready) {
         if (m_shouldStop.load() || !m_aliveToken || !m_aliveToken->load()) {
-            outError = "用户已取消解析";
+            outError = TR_STD("pipeline.cancelled");
             return false;
         }
     }
 
     auto [ok, info] = readyFuture.get();
     if (!ok) {
-        outError = info.message.empty() ? "OCR 视觉模型未就绪" : info.message;
+        outError = info.message.empty() ? TR_STD("pipeline.err_ocr_not_ready") : info.message;
         return false;
     }
     return true;
@@ -2213,7 +2213,7 @@ std::shared_ptr<DocumentPipeline::PreprocessedPage> DocumentPipeline::FetchOrWai
 
     if (nextPageFuture.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
         if (m_aliveToken->load() && onProgress) {
-            std::string stageMsg = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) + " 页: 正在完成版面分析与切片...";
+            std::string stageMsg = TR_FMT_STD("pipeline.stage_layout_finishing", p + 1, totalPages);
             onProgress(p, totalPages, stageMsg, currentMarkdown);
         }
     }
@@ -2262,15 +2262,15 @@ DocumentPipeline::OcrDispatchResult DocumentPipeline::DispatchParallelOcrWorkers
         if (!EnsureOcrModelReadyForPage(p, totalPages, onProgress, currentMarkdown, ocrInitErr)) {
             res.pageInterrupted = true;
             res.isServerDown = true;
-            res.failureReason = (ocrInitErr == "用户已取消解析")
+            const std::string cancelledMsg = TR_STD("pipeline.cancelled");
+            res.failureReason = (ocrInitErr == cancelledMsg)
                                     ? ocrInitErr
-                                    : ("第 " + std::to_string(p + 1) + " 页按需启动 OCR 视觉服务失败 (" + ocrInitErr + ")");
+                                    : TR_FMT_STD("pipeline.err_ocr_start_failed", p + 1, ocrInitErr);
             return res;
         }
     } else if (ocrIndices.empty() && nativeExtractedCount > 0) {
         if (m_aliveToken->load() && onProgress) {
-            std::string stageMsg = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) +
-                                   " 页: 极速文本提取完成 (" + std::to_string(nativeExtractedCount) + " 段)...";
+            std::string stageMsg = TR_FMT_STD("pipeline.stage_fast_text", p + 1, totalPages, nativeExtractedCount);
             onProgress(p, totalPages, stageMsg, currentMarkdown);
         }
     }
@@ -2295,8 +2295,7 @@ DocumentPipeline::OcrDispatchResult DocumentPipeline::DispatchParallelOcrWorkers
     int numWorkers = (std::min)(static_cast<int>(ocrIndices.size()), maxParallel);
     if (numWorkers > 0) {
         if (m_aliveToken->load() && onProgress) {
-            std::string stageMsg = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) + " 页: 开始并发识别 (0/" +
-                                   std::to_string(ocrIndices.size()) + ")...";
+            std::string stageMsg = TR_FMT_STD("pipeline.stage_ocr_start", p + 1, totalPages, ocrIndices.size());
             onProgress(p, totalPages, stageMsg, currentMarkdown);
         }
 
@@ -2394,8 +2393,7 @@ DocumentPipeline::OcrDispatchResult DocumentPipeline::DispatchParallelOcrWorkers
                         {
                             std::lock_guard<std::mutex> pLock(progressMutex);
                             if (m_aliveToken->load() && onProgress) {
-                                std::string stageMsg = "第 " + std::to_string(p + 1) + " / " + std::to_string(totalPages) + " 页: 并发识别元素 (" +
-                                                       std::to_string(doneCount) + "/" + std::to_string(ocrIndices.size()) + ")...";
+                                std::string stageMsg = TR_FMT_STD("pipeline.stage_ocr_progress", p + 1, totalPages, doneCount, ocrIndices.size());
 
                                 auto now = std::chrono::steady_clock::now();
                                 int64_t elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastProgressTime).count();
@@ -2466,10 +2464,13 @@ DocumentPipeline::OcrDispatchResult DocumentPipeline::DispatchParallelOcrWorkers
         }
 
         if ((httpFailCount.load() > 0 && httpSuccessCount.load() == 0) || res.isServerDown) {
-            std::string detailErr = firstOcrError.empty() ? (res.isServerDown ? "OCR 服务未处于就绪状态" : "嵌入推理服务异常或未响应") : firstOcrError;
+            std::string detailErr = firstOcrError.empty()
+                                        ? (res.isServerDown ? TR_STD("pipeline.err_ocr_server_down")
+                                                            : TR_STD("pipeline.err_ocr_server_unresponsive"))
+                                        : firstOcrError;
             LOG_ERROR("DocumentPipeline", "第 " + std::to_string(p + 1) + " 页所有切片识别均因服务异常失败: " + detailErr);
             res.pageInterrupted = true;
-            res.failureReason = "第 " + std::to_string(p + 1) + " 页 OCR 识别失败 (" + detailErr + ")";
+            res.failureReason = TR_FMT_STD("pipeline.err_ocr_failed", p + 1, detailErr);
         } else if (ocrValidTextCount == 0) {
             LOG_INFO("DocumentPipeline", "第 " + std::to_string(p + 1) + " 页所有切片推理成功完成，但未检测到文本内容 (空白页或非文字图形)，正常记录为空页");
         }
@@ -2877,7 +2878,7 @@ void DocumentPipeline::ExecutePipeline(
     for (int p = session.actualStartPage; p < session.totalPages; ++p) {
         if (m_shouldStop.load() || !aliveToken->load()) {
             hasError = true;
-            errorMessage = "用户已取消解析";
+            errorMessage = TR_STD("pipeline.cancelled");
             break;
         }
 
@@ -2885,7 +2886,7 @@ void DocumentPipeline::ExecutePipeline(
         if (!curPageData || !curPageData->success) {
             if (m_shouldStop.load() || !aliveToken->load()) {
                 hasError = true;
-                errorMessage = "用户已取消解析";
+                errorMessage = TR_STD("pipeline.cancelled");
                 break;
             }
             LOG_ERROR("DocumentPipeline", "Failed to preprocess stage 1 for page: " + std::to_string(p + 1));
@@ -2917,14 +2918,14 @@ void DocumentPipeline::ExecutePipeline(
         if (ocrRes.pageInterrupted) {
             HandlePipelineInterruption(session, p, assembled, ocrRes.failureReason, nextPageFuture);
             hasError = true;
-            errorMessage = ocrRes.failureReason.empty() ? "用户已取消解析" : ocrRes.failureReason;
+            errorMessage = ocrRes.failureReason.empty() ? TR_STD("pipeline.cancelled") : ocrRes.failureReason;
             break;
         }
 
         PersistPageSnapshot(session, p, assembled, p + 1 == session.totalPages);
 
         if (aliveToken->load() && progressCb) {
-            progressCb(p + 1, session.totalPages, "第 " + std::to_string(p + 1) + " 页解析完成", session.fullMarkdown);
+            progressCb(p + 1, session.totalPages, TR_FMT_STD("pipeline.stage_page_done", p + 1), session.fullMarkdown);
         }
     }
 

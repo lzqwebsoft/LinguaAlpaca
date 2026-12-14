@@ -110,8 +110,22 @@ public:
     std::vector<SubtitleSegment> ProcessOfflinePcm(const std::vector<float>& pcm16k,
                                                    const SubtitleSessionOptions& options);
 
-    /// 标点引导提前切句：若文本中已出现完整句末标点（长句时可放宽至从句逗号/分号）且后续已有新句内容，返回切分字节位置
-    static size_t FindSentenceSplitIndex(const std::string& text, bool allowClauseSplit = false);
+    /// 标点引导提前切句：若文本中已出现完整句末标点（长句时可放宽至从句逗号/分号或连词前）且后续已有新句内容，返回切分字节位置
+    static size_t FindSentenceSplitIndex(const std::string& text,
+                                         bool allowClauseSplit = false,
+                                         bool allowConjunctionSplit = false);
+
+    /// 检测英文/中文文本末尾是否停在悬空功能词或否定词（如 not/don't/the/不/没有/因为），避免半截语法结构误译
+    static bool EndsWithDanglingWord(const std::string& text);
+
+    /// 跨句边界重叠词去重：若新句开头与上一条定稿句末尾完全重复（连读切点轻微偏前导致），自动剥离重复前缀
+    static std::string StripBoundaryOverlap(const std::string& prevFinalText, const std::string& curText);
+
+    /// 计算两段 UTF-8 文本的最长公共前缀字节长度（LocalAgreement-2 稳定前缀判定，不截断多字节字符）
+    static size_t ComputeCommonPrefixLen(const std::string& a, const std::string& b);
+
+    /// 生成翻译缓存归一化 Key（区分目标语种，忽略首尾空白、多余空格与末尾标点差异）
+    static std::string NormalizeTranslationCacheKey(const std::string& text, LanguageCode targetLang);
 
     /// 在目标切分比例附近搜索最低能量谷底，将音频裁剪点对齐到句间气口
     static size_t FindBestAudioCutPoint(const std::vector<float>& pcm16k, double targetRatio);
@@ -208,6 +222,8 @@ private:
     void NotifySubtitle(const SubtitleSegment& seg);
     void NotifyLevel(float level);
     void NotifyState(bool running, const std::string& msg);
+    bool LookupTranslationCache(const std::string& key, std::string& outTranslated) const;
+    void StoreTranslationCache(const std::string& key, const std::string& translated);
     static std::string CurrentTimeString();
     static bool IsSameLanguage(const std::string& detectedLang, LanguageCode targetLang);
 
@@ -235,6 +251,9 @@ private:
     std::atomic<uint64_t> m_latestFinalizedSegId{0};
     uint64_t m_lastEmittedDraftSegId{0};
     std::string m_lastEmittedDraftText;
+    mutable std::mutex m_lastFinalTextMutex;
+    uint64_t m_lastFinalizedTextSegId{0};
+    std::string m_lastFinalizedText;
 
     // Cohere 专属短片段语种惯性缓存（仅 Cohere 引擎在 AutoDetect 模式下生效，不影响 SenseVoiceSmall）
     mutable std::mutex m_stickyLangMutex;
@@ -251,12 +270,18 @@ private:
     std::atomic<uint64_t> m_nextSegmentId{1};
     std::atomic<uint64_t> m_latestTransSegId{0};
     std::atomic<bool> m_translationInFlight{false};
+    std::atomic<bool> m_inFlightIsFinal{false};
     std::mutex m_draftTransMutex;
     uint64_t m_lastDraftTransSegId{0};
     size_t m_lastDraftTransLen{0};
+    uint64_t m_prevDraftStableSegId{0};
+    std::string m_prevDraftStableText;
     std::chrono::steady_clock::time_point m_lastDraftTransTime{};
+    std::chrono::steady_clock::time_point m_inFlightStartTime{};
     std::mutex m_transCancelMutex;
     std::shared_ptr<std::atomic<bool>> m_activeTransCancel;
+    mutable std::mutex m_transCacheMutex;
+    std::deque<std::pair<std::string, std::string>> m_transCache; // 轻量 LRU 翻译缓存 (上限 32 条)
     std::chrono::steady_clock::time_point m_lastLevelEmit{};
 
     // 观察者列表

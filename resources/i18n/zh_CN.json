@@ -432,7 +432,24 @@
     }
   },
   "pipeline": {
-    "cancelled": "用户已取消解析"
+    "cancelled": "用户已取消解析",
+    "err_file_not_found": "输入文件不存在: {0}",
+    "err_invalid_doc": "无法解析文档格式或 PDF 页数为空",
+    "err_manager_uninit": "模型管理服务未初始化",
+    "err_ocr_failed": "第 {0} 页 OCR 识别失败 ({1})",
+    "err_ocr_not_ready": "OCR 视觉模型未就绪",
+    "err_ocr_server_down": "OCR 服务未处于就绪状态",
+    "err_ocr_server_unresponsive": "嵌入推理服务异常或未响应",
+    "err_ocr_start_failed": "第 {0} 页按需启动 OCR 视觉服务失败 ({1})",
+    "err_rasterize_failed": "光栅化失败",
+    "stage_fast_text": "第 {0} / {1} 页: 极速文本提取完成 ({2} 段)...",
+    "stage_layout": "第 {0} / {1} 页: 版面分析中 (检测标题/表格/公式/分栏)...",
+    "stage_layout_finishing": "第 {0} / {1} 页: 正在完成版面分析与切片...",
+    "stage_ocr_progress": "第 {0} / {1} 页: 并发识别元素 ({2}/{3})...",
+    "stage_ocr_start": "第 {0} / {1} 页: 开始并发识别 (0/{2})...",
+    "stage_ocr_starting_model": "第 {0} / {1} 页: 检测到公式/图表，正在按需启动视觉 OCR ({2})...",
+    "stage_page_done": "第 {0} 页解析完成",
+    "stage_rasterizing": "第 {0} / {1} 页: 正在光栅化..."
   },
   "settings": {
     "api": {

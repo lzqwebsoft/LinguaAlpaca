@@ -3,6 +3,7 @@
 
 #include <wx/wx.h>
 #include <wx/timer.h>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -82,7 +83,10 @@ private:
     void OnSize(wxSizeEvent& event);
 
     void HandleSegment(const SubtitleSegment& seg);
-    void UpdateDynamicHeight();
+    void PromotePendingToActive();
+    void ClearPendingSlot();
+    int64_t ComputeAdaptiveDwellMs() const;
+    void UpdateDynamicHeight(bool allowShrink = true);
     void EnsureTextLayoutCache(wxGraphicsContext& gc, double maxTextW);
     void ResolveDisplayLines(wxString& outTopText, wxString& outBottomText, bool& outHasSpeech) const;
     static std::vector<wxString> WrapTextToLines(wxGraphicsContext& gc,
@@ -100,12 +104,27 @@ private:
     std::function<void(bool, int, bool)> m_onConfigChanged;
     std::function<void(bool)> m_onVisibilityChanged;
 
+    struct PendingSlot {
+        bool hasData{false};
+        uint64_t segId{0};
+        wxString sourceText;
+        wxString translatedText;
+        bool isFinal{false};
+        bool translationSkipped{false};
+        std::chrono::steady_clock::time_point firstSeenTime{};
+    };
+
     wxTimer m_silenceTimer;
+    wxTimer m_dwellTimer;
 
     uint64_t m_activeSegmentId{0};
     wxString m_sourceText;
     wxString m_translatedText;
     bool m_isDraft{false};
+    bool m_activeTranslationSkipped{false};
+    std::chrono::steady_clock::time_point m_activeFinalTime{};
+    std::chrono::steady_clock::time_point m_activeFinalReadyTime{};
+    PendingSlot m_pending;
     bool m_isRunning{false};
 
     bool m_bilingual{true};

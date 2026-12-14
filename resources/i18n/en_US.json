@@ -432,7 +432,24 @@
     }
   },
   "pipeline": {
-    "cancelled": "Parsing cancelled by user"
+    "cancelled": "Parsing cancelled by user",
+    "err_file_not_found": "Input file not found: {0}",
+    "err_invalid_doc": "Unable to parse document format or PDF has no pages",
+    "err_manager_uninit": "Model manager service is not initialized",
+    "err_ocr_failed": "Page {0} OCR recognition failed ({1})",
+    "err_ocr_not_ready": "OCR vision model is not ready",
+    "err_ocr_server_down": "OCR service is not ready",
+    "err_ocr_server_unresponsive": "Inference service error or unresponsive",
+    "err_ocr_start_failed": "Failed to start OCR vision service on demand for page {0} ({1})",
+    "err_rasterize_failed": "Rasterization failed",
+    "stage_fast_text": "Page {0} / {1}: Fast text extraction completed ({2} blocks)...",
+    "stage_layout": "Page {0} / {1}: Analyzing layout (titles/tables/formulas/columns)...",
+    "stage_layout_finishing": "Page {0} / {1}: Finalizing layout analysis and cropping...",
+    "stage_ocr_progress": "Page {0} / {1}: Recognizing elements ({2}/{3})...",
+    "stage_ocr_start": "Page {0} / {1}: Starting parallel recognition (0/{2})...",
+    "stage_ocr_starting_model": "Page {0} / {1}: Formula/chart detected, starting visual OCR on demand ({2})...",
+    "stage_page_done": "Page {0} parsed",
+    "stage_rasterizing": "Page {0} / {1}: Rasterizing..."
   },
   "settings": {
     "api": {

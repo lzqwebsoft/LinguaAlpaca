@@ -343,8 +343,15 @@
     "export": {
       "default_filename": "document_ocr.html",
       "dialog_title": "Export as Standalone HTML",
+      "epub_default_filename": "document_ocr.epub",
+      "epub_dialog_title": "Export as EPUB E-Book",
+      "epub_failed_msg": "Failed to export EPUB e-book. Please check write permissions and disk space.",
+      "epub_file_filter": "EPUB E-Book (*.epub)|*.epub",
+      "epub_success_msg": "EPUB 3 e-book exported successfully!\n\n• Saved to: {0}\n• Includes table of contents, adaptive styling, MathML formulas, embedded figures, and cover image\n• Compatible with Apple Books, Calibre, Kindle, and standard EPUB readers\n\nOpen it now?",
       "failed_msg": "Failed to export HTML. Please check write permissions and disk space.",
       "file_filter": "HTML Web Page (*.html;*.htm)|*.html;*.htm",
+      "menu_epub": "Export as E-Book (.epub)",
+      "menu_html": "Export as Standalone Web Page (.html)",
       "success_msg": "Standalone HTML exported successfully!\n\n• Saved to: {0}\n• All formatting, formulas, tables, and figures are embedded\n• Works offline in any browser\n\nOpen it in your browser now?",
       "success_title": "Export Succeeded"
     },
@@ -426,6 +433,7 @@
     "tool": {
       "clear": "Clear content",
       "copy": "Copy Markdown / Text",
+      "export": "Export Document (HTML / EPUB)",
       "export_html": "Export as Standalone HTML",
       "open_output": "Open output folder",
       "speak": "Read aloud"

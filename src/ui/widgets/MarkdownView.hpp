@@ -56,6 +56,12 @@ public:
      */
     wxString GetRenderedHtml() const;
 
+    /**
+     * @brief 通过 WebView 内置的 marked + KaTeX(MathML) + XMLSerializer 渲染严格合法的 EPUB 3 XHTML 片段
+     * @param markdownOverride 可选 Markdown 文本覆盖（为空时使用当前 m_rawMarkdown）
+     */
+    wxString GetEpubXhtml(const std::string& markdownOverride = "") const;
+
     // 主题与样式
     void UpdateTheme() override;
 

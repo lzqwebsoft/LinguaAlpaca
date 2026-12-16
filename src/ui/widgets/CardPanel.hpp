@@ -41,6 +41,12 @@ public:
         }
         return wxString();
     }
+    wxString GetEpubXhtml(const std::string& markdownOverride = "") const {
+        if (m_markdownView) {
+            return m_markdownView->GetEpubXhtml(markdownOverride);
+        }
+        return wxString();
+    }
 
     void SetContent(const std::string& text, bool preserveScroll = true);
     void SetMarkdown(const std::string& markdown, const std::string& baseDir = "", bool preserveScroll = true);

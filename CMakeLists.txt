@@ -126,6 +126,8 @@ set(CORE_SOURCES
     src/core/markdown/MarkdownFormatter.cpp
     src/core/markdown/HtmlExporter.hpp
     src/core/markdown/HtmlExporter.cpp
+    src/core/markdown/EpubExporter.hpp
+    src/core/markdown/EpubExporter.cpp
     src/core/PlatformHelper.hpp
     src/core/PlatformHelper.cpp
     src/core/pdf/PdfHelper.hpp

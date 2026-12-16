@@ -78,7 +78,9 @@ private:
 
     void DoExecuteDocumentPipeline(const std::string& docPath);
     void OpenOutputDir();
+    void ShowExportMenu();
     void ExportToHtml();
+    void ExportToEpub();
 
     void SetState(OcrTaskState state);
     void LoadImageFile(const wxString& filePath);

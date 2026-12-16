@@ -557,6 +557,28 @@ wxString MarkdownView::GetRenderedHtml() const {
     return wxEmptyString;
 }
 
+wxString MarkdownView::GetEpubXhtml(const std::string& markdownOverride) const {
+    if (!m_webView || !m_isWebViewReady) {
+        return wxEmptyString;
+    }
+    const std::string& srcMd = markdownOverride.empty() ? m_rawMarkdown : markdownOverride;
+    if (srcMd.empty()) {
+        return wxEmptyString;
+    }
+    try {
+        std::string jsonMd = nlohmann::json(srcMd).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        std::string script =
+            "(function(){ if (typeof renderMarkdownForEpub === 'function') { return renderMarkdownForEpub(" +
+            jsonMd + "); } return ''; })();";
+        wxString xhtml;
+        if (m_webView->RunScript(wxString::FromUTF8(script), &xhtml)) {
+            return xhtml;
+        }
+    } catch (...) {
+    }
+    return wxEmptyString;
+}
+
 void MarkdownView::UpdateTheme() {
     auto palette = ThemeColors::GetCurrentPalette();
     SetBackgroundColour(palette.cardBg);

@@ -581,10 +581,13 @@
     }
 
     // 渲染单个 Markdown 分块为完整 HTML 字符串（含 OTSL 表格、KaTeX 公式、图片懒加载属性注入）
-    function renderChunkHtml(chunkMarkdown) {
+    function renderChunkHtml(chunkMarkdown, options) {
         if (!chunkMarkdown || chunkMarkdown.trim() === '') {
             return '';
         }
+        var opts = options || {};
+        var mathOutput = opts.mathOutput || 'html';
+        var lazyImages = (opts.lazyImages !== false);
 
         var processedMarkdown = preprocessOtslTables(chunkMarkdown);
         processedMarkdown = preprocessLatexDecorations(processedMarkdown);
@@ -686,7 +689,7 @@
             var placeholder = item.isBlock ? "%%MATHBLOCK_" + i + "%%" : "%%MATHINLINE_" + i + "%%";
             var renderedMath = "";
             var formulaStr = cleanMathFormula(item.formula);
-            var cacheKey = (item.isBlock ? "B:" : "I:") + formulaStr;
+            var cacheKey = (mathOutput === 'mathml' ? (item.isBlock ? "BM:" : "IM:") : (item.isBlock ? "B:" : "I:")) + formulaStr;
 
             if (global.__katexCache[cacheKey]) {
                 renderedMath = global.__katexCache[cacheKey];
@@ -697,7 +700,7 @@
                             displayMode: item.isBlock,
                             throwOnError: false,
                             trust: true,
-                            output: "html",
+                            output: mathOutput,
                             macros: {
                                 "\\underline": "\\htmlClass{single-underline}{#1}",
                                 "\\uwave": "\\htmlClass{wavy-underline}{#1}",
@@ -709,6 +712,9 @@
                                 "\\xout": "\\htmlClass{xout-line}{#1}"
                             }
                         });
+                        if (mathOutput === 'mathml' && item.isBlock) {
+                            renderedMath = '<div class="math-block">' + renderedMath + '</div>';
+                        }
                         global.__katexCache[cacheKey] = renderedMath;
                         global.__katexCacheCount++;
                     } else {
@@ -732,15 +738,17 @@
             return "<div class='table-wrapper'>" + tableHtml + "</div>";
         });
 
-        // 为图片注入原生懒加载与异步解码属性，避免超长文档在打开时将视口外所有图片解码进内存
-        html = html.replace(/<img\b([^>]*)>/gi, function(match, attrs) {
-            if (/loading\s*=/i.test(attrs)) {
-                return match;
-            }
-            var trimmedAttrs = attrs.replace(/\/\s*$/, '');
-            var selfClosing = /\/\s*$/.test(attrs) ? ' /' : '';
-            return '<img loading="lazy" decoding="async"' + trimmedAttrs + selfClosing + '>';
-        });
+        // 为图片注入原生懒加载与异步解码属性（EPUB 导出模式跳过以符合 EPUB 3 规范）
+        if (lazyImages) {
+            html = html.replace(/<img\b([^>]*)>/gi, function(match, attrs) {
+                if (/loading\s*=/i.test(attrs)) {
+                    return match;
+                }
+                var trimmedAttrs = attrs.replace(/\/\s*$/, '');
+                var selfClosing = /\/\s*$/.test(attrs) ? ' /' : '';
+                return '<img loading="lazy" decoding="async"' + trimmedAttrs + selfClosing + '>';
+            });
+        }
 
         return html;
     }
@@ -1011,6 +1019,44 @@
         }
     }
 
+    // 将 Markdown 渲染为严格合法的 EPUB 3 XHTML（含原生 MathML 公式，经由 XMLSerializer 保证良构性）
+    function renderMarkdownForEpub(rawMd) {
+        if (!rawMd || rawMd.trim() === '') {
+            return '';
+        }
+        var chunks = splitMarkdownIntoChunks(rawMd);
+        var htmlParts = [];
+        for (var i = 0; i < chunks.length; i++) {
+            var part = renderChunkHtml(chunks[i], { mathOutput: 'mathml', lazyImages: false });
+            if (part) {
+                htmlParts.push(part);
+            }
+        }
+        var combinedHtml = htmlParts.join('\n');
+        try {
+            var container = document.createElement('div');
+            container.innerHTML = combinedHtml;
+            // 移除可能残留的 script/style 标签，确保 EPUB 内容纯净安全
+            var badNodes = container.querySelectorAll('script, iframe, object, embed');
+            for (var b = 0; b < badNodes.length; b++) {
+                if (badNodes[b].parentNode) {
+                    badNodes[b].parentNode.removeChild(badNodes[b]);
+                }
+            }
+            var serializer = new XMLSerializer();
+            var xhtmlParts = [];
+            for (var c = 0; c < container.childNodes.length; c++) {
+                var serialized = serializer.serializeToString(container.childNodes[c]);
+                // 去除 XMLSerializer 在顶层节点自动添加的冗余 XHTML 命名空间（保留 MathML 命名空间）
+                serialized = serialized.replace(/\s+xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/g, '');
+                xhtmlParts.push(serialized);
+            }
+            return xhtmlParts.join('\n');
+        } catch (err) {
+            return combinedHtml;
+        }
+    }
+
     // 注册到全局对象供 index.html 与 export.html 直接调用
     global.escapeHtmlText = escapeHtmlText;
     global.extractBalancedBraces = extractBalancedBraces;
@@ -1023,5 +1069,6 @@
     global.flushPendingRender = flushPendingRender;
     global.renderMarkdown = renderMarkdown;
     global.renderDocument = renderMarkdown;
+    global.renderMarkdownForEpub = renderMarkdownForEpub;
 
 })(typeof window !== 'undefined' ? window : this);

@@ -4,6 +4,7 @@
 #include "core/WinTtsHelper.hpp"
 #include "core/pdf/PdfHelper.hpp"
 #include "core/document/DocumentPipeline.hpp"
+#include "core/markdown/EpubExporter.hpp"
 #include "core/markdown/HtmlExporter.hpp"
 #include "engine/DocLayoutEngine.hpp"
 #include "theme/IconManager.hpp"
@@ -467,7 +468,7 @@ void OcrView::InitUI() {
 
     m_resultCard->AddToolIcon(3, SVG::FOLDER_OPEN, TR("ocr.tool.open_output"), [this]() { OpenOutputDir(); });
 
-    m_resultCard->AddToolIcon(4, SVG::EXPORT, TR("ocr.tool.export_html"), [this]() { ExportToHtml(); });
+    m_resultCard->AddToolIcon(4, SVG::EXPORT, TR("ocr.tool.export"), [this]() { ShowExportMenu(); });
 
     m_resultCard->AddToolIcon(5, SVG::CLEAR, TR("ocr.tool.clear"), [this]() {
         if (!m_resultCard)
@@ -615,7 +616,7 @@ void OcrView::InitUI() {
         c->SetToolIconTooltip(1, TR("ocr.tool.speak"));
         c->SetToolIconTooltip(2, TR("ocr.tool.copy"));
         c->SetToolIconTooltip(3, TR("ocr.tool.open_output"));
-        c->SetToolIconTooltip(4, TR("ocr.tool.export_html"));
+        c->SetToolIconTooltip(4, TR("ocr.tool.export"));
         c->SetToolIconTooltip(5, TR("ocr.tool.clear"));
     });
     m_i18n.BindLabel(m_stopBtn, "ocr.btn.stop");
@@ -1290,6 +1291,27 @@ void OcrView::OpenOutputDir() {
     wxLaunchDefaultApplication(m_lastOutputDir);
 }
 
+void OcrView::ShowExportMenu() {
+    enum {
+        ID_EXPORT_HTML = wxID_HIGHEST + 410,
+        ID_EXPORT_EPUB
+    };
+
+    wxMenu menu;
+    menu.Append(ID_EXPORT_HTML, TR("ocr.export.menu_html"));
+    menu.Append(ID_EXPORT_EPUB, TR("ocr.export.menu_epub"));
+
+    menu.Bind(wxEVT_MENU, [this](wxCommandEvent& ev) {
+        if (ev.GetId() == ID_EXPORT_HTML) {
+            ExportToHtml();
+        } else if (ev.GetId() == ID_EXPORT_EPUB) {
+            ExportToEpub();
+        }
+    });
+
+    PopupMenu(&menu);
+}
+
 void OcrView::ExportToHtml() {
     wxString textToExport = m_lastMarkdownResult;
     if (textToExport.IsEmpty() && m_resultCard && m_resultCard->GetTextCtrl()) {
@@ -1345,6 +1367,75 @@ void OcrView::ExportToHtml() {
         }
     } else {
         wxMessageBox(TR("ocr.export.failed_msg"), TR("common.error"), wxOK | wxICON_ERROR, this);
+    }
+}
+
+void OcrView::ExportToEpub() {
+    wxString textToExport = m_lastMarkdownResult;
+    if (textToExport.IsEmpty() && m_resultCard && m_resultCard->GetTextCtrl()) {
+        textToExport = m_resultCard->GetTextCtrl()->GetValue();
+    }
+    if (textToExport.IsEmpty()) {
+        wxMessageBox(TR("ocr.msg.nothing_to_export"), TR("common.tip"), wxOK | wxICON_INFORMATION, this);
+        return;
+    }
+
+    wxString defaultFileName = TR("ocr.export.epub_default_filename");
+    if (!m_loadedImagePath.IsEmpty()) {
+        wxFileName inputFn(m_loadedImagePath);
+        defaultFileName = inputFn.GetName() + L".epub";
+    }
+
+    wxString defaultDir = wxEmptyString;
+    if (!m_lastOutputDir.IsEmpty() && wxDirExists(m_lastOutputDir)) {
+        defaultDir = m_lastOutputDir;
+    } else if (!m_loadedImagePath.IsEmpty()) {
+        defaultDir = wxFileName(m_loadedImagePath).GetPath();
+    }
+
+    wxFileDialog saveFileDialog(this, TR("ocr.export.epub_dialog_title"), defaultDir, defaultFileName,
+                                TR("ocr.export.epub_file_filter"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+
+    if (saveFileDialog.ShowModal() == wxID_CANCEL) {
+        return;
+    }
+
+    wxString savePath = saveFileDialog.GetPath();
+    wxString docTitle = wxFileName(savePath).GetName();
+
+    std::string baseDir = std::string(m_lastOutputDir.ToUTF8().data());
+    if (baseDir.empty() && !m_loadedImagePath.IsEmpty()) {
+        wxFileName fn(m_loadedImagePath);
+        baseDir = std::string((fn.GetPath() + wxFileName::GetPathSeparator() + fn.GetName()).ToUTF8().data());
+    }
+
+    std::string mdUtf8 = std::string(textToExport.ToUTF8().data());
+    wxString preRenderedXhtml;
+    if (m_resultCard) {
+        preRenderedXhtml = m_resultCard->GetEpubXhtml(mdUtf8);
+    }
+
+    EpubExportOptions options;
+    options.title = std::string(docTitle.ToUTF8().data());
+    options.author = "LinguaAlpaca";
+    options.coverSourcePath = std::string(m_loadedImagePath.ToUTF8().data());
+    options.includeCover = true;
+
+    bool success = EpubExporter::ExportToEpub(
+        mdUtf8,
+        baseDir,
+        std::string(savePath.ToUTF8().data()),
+        options,
+        std::string(preRenderedXhtml.ToUTF8().data())
+    );
+
+    if (success) {
+        int res = wxMessageBox(TR_FMT("ocr.export.epub_success_msg", savePath), TR("ocr.export.success_title"), wxYES_NO | wxICON_INFORMATION, this);
+        if (res == wxYES) {
+            wxLaunchDefaultApplication(savePath);
+        }
+    } else {
+        wxMessageBox(TR("ocr.export.epub_failed_msg"), TR("common.error"), wxOK | wxICON_ERROR, this);
     }
 }
 

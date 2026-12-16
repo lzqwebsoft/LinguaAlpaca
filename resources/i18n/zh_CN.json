@@ -343,8 +343,15 @@
     "export": {
       "default_filename": "文档解析.html",
       "dialog_title": "导出为单文件 HTML 网页",
+      "epub_default_filename": "文档解析.epub",
+      "epub_dialog_title": "导出为 EPUB 电子书",
+      "epub_failed_msg": "导出 EPUB 电子书失败，请检查文件写入权限或磁盘空间。",
+      "epub_file_filter": "EPUB 电子书 (*.epub)|*.epub",
+      "epub_success_msg": "已成功导出 EPUB 3 电子书！\n\n• 保存路径: {0}\n• 已自动生成章节目录、自适应排版、MathML 公式、插图与书架封面\n• 兼容 Apple Books、Calibre、Kindle、微信读书等主流阅读器\n\n是否立即打开查看？",
       "failed_msg": "导出 HTML 失败，请检查文件写入权限或磁盘空间。",
       "file_filter": "HTML 网页 (*.html;*.htm)|*.html;*.htm",
+      "menu_epub": "导出为电子书 (.epub)",
+      "menu_html": "导出为独立网页 (.html)",
       "success_msg": "已成功导出单文件 HTML 网页！\n\n• 保存路径: {0}\n• 所有排版、公式、表格及截图已完全内嵌\n• 零网络依赖，任何浏览器双击即开\n\n是否立即在浏览器中打开查看？",
       "success_title": "导出成功"
     },
@@ -426,6 +433,7 @@
     "tool": {
       "clear": "清空内容",
       "copy": "复制 Markdown/文本",
+      "export": "导出文档 (HTML / EPUB)",
       "export_html": "导出为独立网页 (HTML)",
       "open_output": "打开输出文件夹",
       "speak": "朗读内容"
